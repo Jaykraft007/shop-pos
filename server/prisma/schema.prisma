@@ -1,0 +1,159 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  SALES
+}
+
+enum MovementType {
+  RESTOCK
+  ADJUSTMENT
+  SALE
+  SALE_VOID
+}
+
+enum SaleStatus {
+  COMPLETED
+  VOID
+}
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  username     String   @unique
+  passwordHash String
+  role         Role
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  sales          Sale[]
+  stockMovements StockMovement[]
+  auditLogs      AuditLog[]
+
+  @@map("users")
+}
+
+model Category {
+  id    String @id @default(uuid())
+  name  String @unique
+  parts Part[]
+
+  @@map("categories")
+}
+
+model Part {
+  id            String   @id @default(uuid())
+  sku           String   @unique
+  name          String
+  description   String?
+  categoryId    String?
+  category      Category? @relation(fields: [categoryId], references: [id])
+  costPrice     Decimal  @db.Decimal(12, 2)
+  sellPrice     Decimal  @db.Decimal(12, 2)
+  quantity      Int      @default(0)
+  reorderLevel  Int      @default(5)
+  unit          String   @default("pcs")
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  saleItems      SaleItem[]
+  stockMovements StockMovement[]
+
+  @@map("parts")
+  @@index([name])
+}
+
+model StockMovement {
+  id             String       @id @default(uuid())
+  partId         String
+  part           Part         @relation(fields: [partId], references: [id])
+  type           MovementType
+  quantityChange Int
+  note           String?
+  userId         String
+  user           User         @relation(fields: [userId], references: [id])
+  createdAt      DateTime     @default(now())
+
+  @@map("stock_movements")
+  @@index([partId])
+}
+
+model Customer {
+  id        String   @id @default(uuid())
+  name      String
+  phone     String?
+  createdAt DateTime @default(now())
+
+  sales Sale[]
+
+  @@map("customers")
+}
+
+model Sale {
+  id         String     @id @default(uuid())
+  receiptNo  Int        @unique @default(autoincrement())
+  customerId String?
+  customer   Customer?  @relation(fields: [customerId], references: [id])
+  cashierId  String
+  cashier    User       @relation(fields: [cashierId], references: [id])
+  subtotal   Decimal    @db.Decimal(12, 2)
+  discount   Decimal    @default(0) @db.Decimal(12, 2)
+  total      Decimal    @db.Decimal(12, 2)
+  status     SaleStatus @default(COMPLETED)
+  createdAt  DateTime   @default(now())
+
+  items SaleItem[]
+
+  @@map("sales")
+  @@index([createdAt])
+  @@index([cashierId])
+}
+
+model SaleItem {
+  id        String  @id @default(uuid())
+  saleId    String
+  sale      Sale    @relation(fields: [saleId], references: [id])
+  partId    String
+  part      Part    @relation(fields: [partId], references: [id])
+  quantity  Int
+  unitPrice Decimal @db.Decimal(12, 2)
+  lineTotal Decimal @db.Decimal(12, 2)
+
+  @@map("sale_items")
+  @@index([saleId])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  action     String
+  entityType String
+  entityId   String?
+  before     Json?
+  after      Json?
+  createdAt  DateTime @default(now())
+
+  @@map("audit_logs")
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+// Singleton (id is always 1) — the shop's own name and phone number, as
+// printed on the receipt. Distinct from the app's own "Tilla" branding.
+model ShopSettings {
+  id        Int      @id @default(1)
+  name      String   @default("My Shop")
+  phone     String?
+  updatedAt DateTime @updatedAt
+
+  @@map("shop_settings")
+}

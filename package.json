@@ -1,0 +1,16 @@
+{
+  "name": "shop-pos",
+  "private": true,
+  "version": "1.0.0",
+  "description": "One command to run the whole shop app — server, then client, browser opens automatically.",
+  "scripts": {
+    "setup": "npm install --prefix server && npm install --prefix client",
+    "dev": "concurrently -n SERVER,CLIENT -c blue,green -k \"npm:dev:server\" \"npm:dev:client\"",
+    "dev:server": "npm run dev --prefix server",
+    "dev:client": "wait-on http-get://127.0.0.1:4000/api/health && npm run dev --prefix client -- --open"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "wait-on": "^8.0.2"
+  }
+}

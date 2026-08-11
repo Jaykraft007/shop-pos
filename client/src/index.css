@@ -1,0 +1,178 @@
+@import "tailwindcss";
+
+/* Faces are declared by hand rather than via each package's stylesheet: this
+   shop runs in English, so the Cyrillic/Greek/Vietnamese subsets those ship
+   are dead weight, and pointing straight at woff2 avoids a .woff fallback no
+   current browser ever fetches. */
+@font-face {
+  font-family: "Manrope Variable";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2") format("woff2-variations");
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2") format("woff2");
+}
+
+/*
+  Market Ink — the design system for this POS.
+
+  Committed to a single light treatment on purpose: a till should render
+  identically on every shop monitor, so every colour is painted explicitly
+  rather than inherited from the host.
+*/
+@theme {
+  /* Ground + surfaces. Neutrals carry a warm bias so the screen doesn't
+     read sterile under shop fluorescents. */
+  --color-ink-950: #0c1015;
+  --color-ink-900: #12161c;
+  --color-ink-800: #1b212a;
+  --color-ink-700: #272f3a;
+
+  --color-paper: #f6f5f2;
+  --color-surface: #ffffff;
+
+  --color-line-100: #ecebe6;
+  --color-line-200: #e0dfd9;
+  --color-line-300: #cdccc4;
+
+  --color-muted-400: #9b9a92;
+  --color-muted-500: #75746c;
+  --color-muted-600: #57564f;
+  --color-body: #2a2c30;
+
+  /* Jade is both the accent and the positive state — one hue, so the
+     system stays cohesive instead of fighting a separate success green. */
+  --color-jade-50: #eaf4f1;
+  --color-jade-100: #cfe7e0;
+  --color-jade-500: #0f8571;
+  --color-jade-600: #0b6e5f;
+  --color-jade-700: #08574b;
+
+  /* Exceptions only. */
+  --color-amber-50: #fdf3e7;
+  --color-amber-100: #f9e3c6;
+  --color-amber-600: #b54708;
+  --color-amber-700: #91380a;
+
+  --color-red-50: #fdf0ef;
+  --color-red-100: #fadcd9;
+  --color-red-600: #b42318;
+  --color-red-700: #912018;
+
+  --font-sans: "Manrope Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+
+  --radius-card: 0.625rem;
+
+  --shadow-raise: 0 1px 2px rgb(18 22 28 / 0.05), 0 1px 3px rgb(18 22 28 / 0.04);
+  --shadow-float: 0 4px 12px rgb(18 22 28 / 0.07), 0 2px 4px rgb(18 22 28 / 0.04);
+  --shadow-lift: 0 16px 40px rgb(18 22 28 / 0.16), 0 4px 12px rgb(18 22 28 / 0.08);
+}
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-paper);
+  color: var(--color-body);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Digits line up in every table, cart line and total on this screen. */
+table,
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+/* One visible focus treatment everywhere, including for keyboard users
+   working a till without a mouse. */
+:focus-visible {
+  outline: 2px solid var(--color-jade-600);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+::selection {
+  background-color: var(--color-jade-100);
+  color: var(--color-jade-700);
+}
+
+/* Number inputs: hide the spinners, they're a mis-tap risk at a till. */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}
+
+/* Receipt printing — the receipt page is the only thing meant to reach
+   paper, so everything else on it (buttons, the "back" link) opts out.
+   @page must sit at the top level: Chromium won't apply it nested inside
+   @media print, even though print is the only time it matters anyway. */
+@page {
+  size: 80mm auto;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    background: #fff !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 4mm 4mm !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
