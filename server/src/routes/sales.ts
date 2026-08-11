@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { Role, MovementType, SaleStatus, Prisma } from '@prisma/client';
+import { Role, MovementType, SaleStatus, PaymentMethod, Prisma } from '@prisma/client';
 import { prisma } from '../prisma';
 import { authenticate, requireRole } from '../middleware/auth';
 import { writeAudit } from '../utils/audit';
@@ -17,20 +17,36 @@ const checkoutSchema = z.object({
   customerName: z.string().optional(),
   customerPhone: z.string().optional(),
   discount: z.number().nonnegative().default(0),
+  // Both optional, so a plain cash sale sends exactly what it always did.
+  paymentMethod: z.nativeEnum(PaymentMethod).default(PaymentMethod.CASH),
+  amountPaid: z.number().nonnegative().optional(),
 });
 
 // POST /api/sales — checkout (sales + admin)
 router.post('/', async (req, res) => {
   const parsed = checkoutSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
-  const { items, customerId, customerName, customerPhone, discount } = parsed.data;
+  const { items, customerId, customerName, customerPhone, discount, paymentMethod, amountPaid } = parsed.data;
+
+  // Nobody can owe money anonymously — a debt with no name on it is
+  // unrecoverable. Cash sales are untouched by this and never need a customer.
+  if (paymentMethod === PaymentMethod.CREDIT && !customerId && !customerName) {
+    return res.status(400).json({ error: 'A credit sale must be attached to a customer.' });
+  }
 
   try {
     const sale = await prisma.$transaction(async (tx) => {
       let resolvedCustomerId = customerId;
+      let resolvedCustomerName: string | null = null;
+
       if (!resolvedCustomerId && customerName) {
         const customer = await tx.customer.create({ data: { name: customerName, phone: customerPhone } });
         resolvedCustomerId = customer.id;
+        resolvedCustomerName = customer.name;
+      } else if (resolvedCustomerId) {
+        const customer = await tx.customer.findUnique({ where: { id: resolvedCustomerId } });
+        if (!customer) throw new Error('That customer no longer exists');
+        resolvedCustomerName = customer.name;
       }
 
       let subtotal = new Prisma.Decimal(0);
@@ -47,20 +63,35 @@ router.post('/', async (req, res) => {
 
         await tx.part.update({ where: { id: part.id }, data: { quantity: { decrement: item.quantity } } });
         await tx.stockMovement.create({
-          data: { partId: part.id, type: MovementType.SALE, quantityChange: -item.quantity, userId: req.user!.id, note: 'Sale checkout' },
+          data: { partId: part.id, type: MovementType.SALE, quantityChange: -item.quantity, userId: req.user!.id, userName: req.user!.name, note: 'Sale checkout' },
         });
       }
 
       const total = subtotal.sub(discount);
       if (total.isNegative()) throw new Error('Discount cannot exceed subtotal');
 
+      // A cash sale is settled in full by definition — the two can never
+      // disagree. On credit, whatever was handed over now (possibly nothing)
+      // is the deposit, and the rest becomes the customer's balance.
+      let paid: Prisma.Decimal;
+      if (paymentMethod === PaymentMethod.CASH) {
+        paid = total;
+      } else {
+        paid = new Prisma.Decimal(amountPaid ?? 0);
+        if (paid.greaterThan(total)) throw new Error('The amount paid cannot be more than the total');
+      }
+
       const created = await tx.sale.create({
         data: {
           customerId: resolvedCustomerId,
+          customerName: resolvedCustomerName,
           cashierId: req.user!.id,
+          cashierName: req.user!.name,
           subtotal,
           discount,
           total,
+          paymentMethod,
+          amountPaid: paid,
           status: SaleStatus.COMPLETED,
           items: { create: lineData },
         },
@@ -70,7 +101,7 @@ router.post('/', async (req, res) => {
       return created;
     });
 
-    await writeAudit({ userId: req.user!.id, action: 'SALE_CREATE', entityType: 'Sale', entityId: sale.id, after: sale });
+    await writeAudit({ user: req.user!, action: 'SALE_CREATE', entityType: 'Sale', entityId: sale.id, after: sale });
     res.status(201).json(sale);
   } catch (err: any) {
     res.status(400).json({ error: err.message ?? 'Checkout failed' });
@@ -143,13 +174,13 @@ router.post('/:id/void', requireRole(Role.ADMIN), async (req, res) => {
     for (const item of sale.items) {
       await tx.part.update({ where: { id: item.partId }, data: { quantity: { increment: item.quantity } } });
       await tx.stockMovement.create({
-        data: { partId: item.partId, type: MovementType.SALE_VOID, quantityChange: item.quantity, userId: req.user!.id, note: `Void of sale #${sale.receiptNo}` },
+        data: { partId: item.partId, type: MovementType.SALE_VOID, quantityChange: item.quantity, userId: req.user!.id, userName: req.user!.name, note: `Void of sale #${sale.receiptNo}` },
       });
     }
     await tx.sale.update({ where: { id: sale.id }, data: { status: SaleStatus.VOID } });
   });
 
-  await writeAudit({ userId: req.user!.id, action: 'SALE_VOID', entityType: 'Sale', entityId: sale.id, before: { status: sale.status }, after: { status: SaleStatus.VOID } });
+  await writeAudit({ user: req.user!, action: 'SALE_VOID', entityType: 'Sale', entityId: sale.id, before: { status: sale.status }, after: { status: SaleStatus.VOID } });
   res.json({ ok: true });
 });
 

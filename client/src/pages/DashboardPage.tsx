@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Boxes, PackageCheck, Receipt, TrendingUp, Wallet } from 'lucide-react';
+import { ArrowRight, Boxes, HandCoins, PackageCheck, Receipt, TrendingUp, Wallet } from 'lucide-react';
 import { api } from '../lib/api';
 import { money, moneyShort } from '../lib/format';
 import { Badge, Card, CardHeader, EmptyState, Skeleton, cx } from '../components/ui';
@@ -117,6 +117,33 @@ export default function DashboardPage() {
           icon={<PackageCheck size={15} />}
         />
       </div>
+
+      {/* Money that has left the shelves but not come back as cash. Only
+          shown when somebody actually owes, so it stays meaningful. */}
+      {Number(data.customerCreditOwed) > 0 && (
+        <Link
+          to="/customers"
+          className="group flex flex-wrap items-center justify-between gap-3 rounded-card border border-amber-100 bg-amber-50 px-5 py-4 transition-colors hover:border-amber-200"
+        >
+          <div className="flex items-center gap-3">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-amber-600/10 text-amber-700">
+              <HandCoins size={17} />
+            </span>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.07em] text-amber-800/70">Owed to you</p>
+              <p className="text-xs text-amber-800/70">
+                {data.customersOwingCount} customer{data.customersOwingCount === 1 ? '' : 's'} buying on credit
+              </p>
+            </div>
+          </div>
+          <span className="flex items-center gap-2">
+            <span className="text-[28px] font-extrabold leading-none tracking-tight text-amber-900 tabular">
+              {money(data.customerCreditOwed)}
+            </span>
+            <ArrowRight size={17} className="text-amber-700 transition-transform group-hover:translate-x-0.5" />
+          </span>
+        </Link>
+      )}
 
       <Card>
         <CardHeader

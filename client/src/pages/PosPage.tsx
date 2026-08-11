@@ -16,7 +16,7 @@ import {
 import { api, apiErrorMessage } from '../lib/api';
 import { money } from '../lib/format';
 import { Alert, Badge, Button, EmptyState, Field, Modal, Skeleton, cx } from '../components/ui';
-import type { Customer, Product, Sale } from '../types';
+import type { Customer, CustomerAccount, PaymentMethod, Product, Sale } from '../types';
 
 interface CartLine {
   product: Product;
@@ -37,6 +37,10 @@ export default function PosPage() {
   const [discount, setDiscount] = useState('');
   const [customerOpen, setCustomerOpen] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+  // Only ever consulted when a customer is attached. With no customer the
+  // sale is cash by definition and none of this is shown or sent.
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH');
+  const [paidNow, setPaidNow] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<Sale | null>(null);
@@ -52,7 +56,15 @@ export default function PosPage() {
         items: cart.map((line) => ({ partId: line.product.id, quantity: line.quantity })),
         discount: Number(discount) || 0,
       };
-      if (selectedCustomer) payload.customerId = selectedCustomer.id;
+      // A walk-in cash sale sends exactly what it always did — no customer,
+      // no payment fields. Credit is only ever added on top of a customer.
+      if (selectedCustomer) {
+        payload.customerId = selectedCustomer.id;
+        if (paymentMethod === 'CREDIT') {
+          payload.paymentMethod = 'CREDIT';
+          payload.amountPaid = depositValue;
+        }
+      }
       return (await api.post<Sale>('/sales', payload)).data;
     },
     onSuccess: (sale) => {
@@ -61,9 +73,13 @@ export default function PosPage() {
       setCart([]);
       setDiscount('');
       setSelectedCustomer(null);
+      setPaymentMethod('CASH');
+      setPaidNow('');
       setCheckoutError(null);
       queryClient.invalidateQueries({ queryKey: ['pos-products'] });
       queryClient.invalidateQueries({ queryKey: ['products'] });
+      queryClient.invalidateQueries({ queryKey: ['customers'] });
+      queryClient.invalidateQueries({ queryKey: ['customer-account'] });
       searchRef.current?.focus();
     },
     // Stays open on failure — the cashier can see what went wrong and retry
@@ -103,6 +119,12 @@ export default function PosPage() {
   const discountValue = Math.min(Number(discount) || 0, subtotal);
   const total = subtotal - discountValue;
   const itemCount = cart.reduce((n, line) => n + line.quantity, 0);
+
+  // Credit is impossible without a customer, so it collapses back to a plain
+  // cash sale the moment one is removed.
+  const onCredit = !!selectedCustomer && paymentMethod === 'CREDIT';
+  const depositValue = Math.min(Number(paidNow) || 0, total);
+  const goesOnAccount = onCredit ? total - depositValue : 0;
 
   function addToCart(product: Product) {
     setCheckoutError(null);
@@ -310,7 +332,7 @@ export default function PosPage() {
         <div className="border-t border-line-100 p-4">
           <button
             onClick={() => setCustomerOpen(true)}
-            className="mb-3 flex w-full items-center gap-2 rounded-md border border-dashed border-line-300 px-3 py-2 text-[13px] font-bold text-muted-600 transition-colors hover:border-jade-600/50 hover:text-body"
+            className="flex w-full items-center gap-2 rounded-md border border-dashed border-line-300 px-3 py-2 text-[13px] font-bold text-muted-600 transition-colors hover:border-jade-600/50 hover:text-body"
           >
             {selectedCustomer ? <UserRound size={15} /> : <UserPlus size={15} />}
             <span className="flex-1 truncate text-left">{selectedCustomer ? selectedCustomer.name : 'Add customer'}</span>
@@ -320,13 +342,70 @@ export default function PosPage() {
                 onClick={(e) => {
                   e.stopPropagation();
                   setSelectedCustomer(null);
+                  // Back to a plain cash sale — no stale credit state.
+                  setPaymentMethod('CASH');
+                  setPaidNow('');
                 }}
                 className="text-muted-400 hover:text-red-600"
               />
             )}
           </button>
 
-          <dl className="flex flex-col gap-1.5 text-[13px]">
+          {/* Everything below appears only once a customer is attached. A
+              walk-in cash sale never sees it and never loses a keystroke. */}
+          {selectedCustomer && (
+            <div className="mt-2 rounded-md border border-line-200 bg-paper/60 p-2.5">
+              <div className="flex gap-1 rounded-md bg-line-100 p-0.5">
+                {(['CASH', 'CREDIT'] as const).map((method) => (
+                  <button
+                    key={method}
+                    onClick={() => {
+                      setPaymentMethod(method);
+                      if (method === 'CASH') setPaidNow('');
+                    }}
+                    className={cx(
+                      'flex-1 rounded px-2 py-1.5 text-[12px] font-bold transition-colors',
+                      paymentMethod === method
+                        ? 'bg-surface text-body shadow-raise'
+                        : 'text-muted-500 hover:text-body',
+                    )}
+                  >
+                    {method === 'CASH' ? 'Paying now' : 'On credit'}
+                  </button>
+                ))}
+              </div>
+
+              {onCredit && (
+                <div className="mt-2.5 flex flex-col gap-2">
+                  <label className="flex items-center justify-between gap-2 text-[12px]">
+                    <span className="font-bold text-muted-600">Paid now</span>
+                    <span className="flex items-center gap-1">
+                      <span className="text-muted-400">₦</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={total}
+                        step="0.01"
+                        value={paidNow}
+                        onChange={(e) => setPaidNow(e.target.value)}
+                        placeholder="0"
+                        className="w-24 rounded border border-line-200 bg-surface px-2 py-1 text-right text-[13px] font-bold text-body tabular focus:border-jade-600 focus:outline-none focus:ring-2 focus:ring-jade-600/15"
+                      />
+                    </span>
+                  </label>
+                  <p className="text-[11px] leading-snug text-muted-500">
+                    Leave blank if they are taking the goods and paying later.
+                  </p>
+                  <div className="flex items-center justify-between border-t border-line-200 pt-2 text-[12px]">
+                    <span className="font-bold text-muted-600">Goes on account</span>
+                    <span className="font-extrabold text-amber-700 tabular">{money(goesOnAccount)}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <dl className="mt-3 flex flex-col gap-1.5 text-[13px]">
             <div className="flex items-center justify-between">
               <dt className="text-muted-500">Subtotal</dt>
               <dd className="font-bold text-body tabular">{money(subtotal)}</dd>
@@ -371,7 +450,12 @@ export default function PosPage() {
             disabled={cart.length === 0}
             className="mt-3 w-full text-base"
           >
-            Charge {money(total)}
+            {/* Says what to actually collect, which on credit is not the total. */}
+            {!onCredit
+              ? `Charge ${money(total)}`
+              : depositValue > 0
+                ? `Collect ${money(depositValue)}`
+                : 'Put on account'}
           </Button>
         </div>
       </aside>
@@ -393,6 +477,9 @@ export default function PosPage() {
           discountValue={discountValue}
           total={total}
           customer={selectedCustomer}
+          onCredit={onCredit}
+          depositValue={depositValue}
+          goesOnAccount={goesOnAccount}
           error={checkoutError}
           pending={checkoutMutation.isPending}
           onCancel={() => setConfirmOpen(false)}
@@ -415,15 +502,15 @@ function CustomerPicker({ onClose, onPick }: { onClose: () => void; onPick: (c: 
   const [error, setError] = useState<string | null>(null);
 
   const customersQuery = useQuery({
-    queryKey: ['pos-customers', search],
+    queryKey: ['customers', 'picker', search],
     queryFn: async () =>
-      (await api.get<Customer[]>('/customers', { params: { search: search || undefined } })).data,
+      (await api.get<CustomerAccount[]>('/customers', { params: { search: search || undefined } })).data,
   });
 
   const createMutation = useMutation({
     mutationFn: async () => (await api.post<Customer>('/customers', { name, phone: phone || undefined })).data,
     onSuccess: (customer) => {
-      queryClient.invalidateQueries({ queryKey: ['pos-customers'] });
+      queryClient.invalidateQueries({ queryKey: ['customers'] });
       onPick(customer);
     },
     onError: (err) => setError(apiErrorMessage(err, 'Could not add customer')),
@@ -447,17 +534,29 @@ function CustomerPicker({ onClose, onPick }: { onClose: () => void; onPick: (c: 
             <p className="px-3 py-4 text-center text-sm text-muted-500">No customers found.</p>
           ) : (
             <ul className="divide-y divide-line-100">
-              {(customersQuery.data ?? []).map((c) => (
-                <li key={c.id}>
-                  <button
-                    onClick={() => onPick(c)}
-                    className="flex w-full items-center justify-between px-3 py-2.5 text-left transition-colors hover:bg-paper"
-                  >
-                    <span className="text-sm font-bold text-body">{c.name}</span>
-                    {c.phone && <span className="font-mono text-xs text-muted-500">{c.phone}</span>}
-                  </button>
-                </li>
-              ))}
+              {(customersQuery.data ?? []).map((c) => {
+                const owes = Number(c.owed) > 0;
+                return (
+                  <li key={c.id}>
+                    <button
+                      onClick={() => onPick(c)}
+                      className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-paper"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-bold text-body">{c.name}</span>
+                        {c.phone && <span className="block font-mono text-xs text-muted-500">{c.phone}</span>}
+                      </span>
+                      {/* Seen before agreeing to more credit, not after. */}
+                      {owes && (
+                        <span className="shrink-0 text-right">
+                          <span className="block text-[10px] font-bold uppercase tracking-wide text-amber-700/70">Owes</span>
+                          <span className="block text-[13px] font-extrabold text-amber-700 tabular">{money(c.owed)}</span>
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
@@ -494,6 +593,9 @@ function ConfirmModal({
   discountValue,
   total,
   customer,
+  onCredit,
+  depositValue,
+  goesOnAccount,
   error,
   pending,
   onCancel,
@@ -504,6 +606,9 @@ function ConfirmModal({
   discountValue: number;
   total: number;
   customer: Customer | null;
+  onCredit: boolean;
+  depositValue: number;
+  goesOnAccount: number;
   error: string | null;
   pending: boolean;
   onCancel: () => void;
@@ -527,6 +632,8 @@ function ConfirmModal({
               <>
                 <Loader2 size={16} className="animate-spin" /> Charging
               </>
+            ) : onCredit ? (
+              `Confirm · ${money(depositValue)} now`
             ) : (
               `Confirm · ${money(total)}`
             )}
@@ -564,6 +671,23 @@ function ConfirmModal({
         </div>
       </dl>
 
+      {/* The last thing seen before committing a debt: exactly how much is
+          being collected now and how much this adds to their account. */}
+      {onCredit && customer && (
+        <div className="mt-3 rounded-md bg-amber-50 px-3.5 py-3">
+          <dl className="flex flex-col gap-1 text-[13px]">
+            <div className="flex justify-between">
+              <dt className="text-amber-800/70">Collecting now</dt>
+              <dd className="font-bold text-amber-900 tabular">{money(depositValue)}</dd>
+            </div>
+            <div className="flex justify-between">
+              <dt className="text-amber-800/70">{customer.name} will owe</dt>
+              <dd className="font-extrabold text-amber-900 tabular">{money(goesOnAccount)}</dd>
+            </div>
+          </dl>
+        </div>
+      )}
+
       {error && (
         <div className="mt-3">
           <Alert>{error}</Alert>
@@ -576,6 +700,8 @@ function ConfirmModal({
 /* -------------------------------------------------------------- Receipt */
 
 function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => void }) {
+  const onAccount = Number(sale.total) - Number(sale.amountPaid);
+
   return (
     <Modal
       title={`Sale #${sale.receiptNo} complete`}
@@ -590,15 +716,30 @@ function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => void }) {
         </>
       }
     >
-      <div className="mb-4 flex items-center gap-3 rounded-md bg-jade-50 px-3.5 py-3">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-jade-600 text-white">
-          <Check size={17} strokeWidth={3} />
-        </span>
-        <div>
-          <p className="text-sm font-bold text-jade-700">Payment recorded</p>
-          <p className="text-xs text-jade-700/70">Stock has been updated.</p>
+      {/* A credit sale must not claim the money came in — the balance did. */}
+      {onAccount > 0 ? (
+        <div className="mb-4 flex items-center gap-3 rounded-md bg-amber-50 px-3.5 py-3">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-amber-600 text-white">
+            <UserRound size={17} strokeWidth={2.5} />
+          </span>
+          <div>
+            <p className="text-sm font-bold text-amber-800">
+              {money(onAccount)} added to {sale.customer?.name ?? sale.customerName ?? 'the customer'}'s account
+            </p>
+            <p className="text-xs text-amber-800/70">Stock has been updated.</p>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="mb-4 flex items-center gap-3 rounded-md bg-jade-50 px-3.5 py-3">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-jade-600 text-white">
+            <Check size={17} strokeWidth={3} />
+          </span>
+          <div>
+            <p className="text-sm font-bold text-jade-700">Payment recorded</p>
+            <p className="text-xs text-jade-700/70">Stock has been updated.</p>
+          </div>
+        </div>
+      )}
 
       <ul className="flex flex-col gap-2">
         {sale.items.map((item) => (
@@ -626,6 +767,18 @@ function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => void }) {
           <dt className="font-bold text-body">Total</dt>
           <dd className="text-lg font-extrabold text-body tabular">{money(sale.total)}</dd>
         </div>
+        {onAccount > 0 && (
+          <>
+            <div className="flex justify-between">
+              <dt className="text-muted-500">Paid now</dt>
+              <dd className="text-body tabular">{money(sale.amountPaid)}</dd>
+            </div>
+            <div className="flex justify-between">
+              <dt className="font-bold text-amber-700">Balance owing</dt>
+              <dd className="font-extrabold text-amber-700 tabular">{money(onAccount)}</dd>
+            </div>
+          </>
+        )}
       </dl>
     </Modal>
   );

@@ -81,6 +81,7 @@ export default function ReceiptPrintPage() {
 
 function ReceiptSheet({ sale, settings }: { sale: Sale; settings: ShopSettings | undefined }) {
   const voided = sale.status === 'VOID';
+  const balance = Number(sale.total) - Number(sale.amountPaid);
 
   return (
     <div className="print-sheet mx-auto w-full max-w-[340px] rounded-lg border border-line-200 bg-white p-6 font-mono text-body shadow-lift">
@@ -106,11 +107,11 @@ function ReceiptSheet({ sale, settings }: { sale: Sale; settings: ShopSettings |
         <dt>Date</dt>
         <dd className="text-right">{dateTime(sale.createdAt)}</dd>
         <dt>Served by</dt>
-        <dd className="text-right">{sale.cashier?.name ?? '—'}</dd>
-        {sale.customer && (
+        <dd className="text-right">{sale.cashierName}</dd>
+        {(sale.customer?.name ?? sale.customerName) && (
           <>
             <dt>Customer</dt>
-            <dd className="text-right">{sale.customer.name}</dd>
+            <dd className="text-right">{sale.customer?.name ?? sale.customerName}</dd>
           </>
         )}
       </dl>
@@ -156,6 +157,26 @@ function ReceiptSheet({ sale, settings }: { sale: Sale; settings: ShopSettings |
         <span className="text-sm font-extrabold uppercase tracking-[0.05em]">Total</span>
         <span className="text-2xl font-extrabold tabular">{money(sale.total)}</span>
       </div>
+
+      {/* A credit slip has to state the balance plainly — it is the customer's
+          own record of what they still owe. */}
+      {balance > 0 && (
+        <>
+          <dl className="mt-3 flex flex-col gap-1 text-[13px]">
+            <div className="flex justify-between">
+              <dt className="text-muted-600">Paid</dt>
+              <dd className="tabular">{money(sale.amountPaid)}</dd>
+            </div>
+            <div className="flex items-baseline justify-between font-sans">
+              <dt className="text-sm font-extrabold uppercase tracking-[0.05em]">Balance</dt>
+              <dd className="text-lg font-extrabold tabular">{money(balance)}</dd>
+            </div>
+          </dl>
+          <p className="mt-2 rounded border border-body py-1 text-center font-sans text-[11px] font-bold uppercase tracking-[0.08em]">
+            On account — payment due
+          </p>
+        </>
+      )}
 
       <Dashes />
 

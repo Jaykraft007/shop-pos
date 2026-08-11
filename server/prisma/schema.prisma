@@ -24,6 +24,13 @@ enum SaleStatus {
   VOID
 }
 
+// How the customer settled at the till. CREDIT means some or all of the
+// money is owed — those sales are what build a customer's balance.
+enum PaymentMethod {
+  CASH
+  CREDIT
+}
+
 model User {
   id           String   @id @default(uuid())
   name         String
@@ -33,9 +40,10 @@ model User {
   active       Boolean  @default(true)
   createdAt    DateTime @default(now())
 
-  sales          Sale[]
-  stockMovements StockMovement[]
-  auditLogs      AuditLog[]
+  sales            Sale[]
+  stockMovements   StockMovement[]
+  auditLogs        AuditLog[]
+  paymentsReceived CustomerPayment[]
 
   @@map("users")
 }
@@ -78,8 +86,11 @@ model StockMovement {
   type           MovementType
   quantityChange Int
   note           String?
-  userId         String
-  user           User         @relation(fields: [userId], references: [id])
+  // userName is a snapshot taken when the movement is recorded, so the
+  // record still says who did it after that staff account is deleted.
+  userId         String?
+  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userName       String
   createdAt      DateTime     @default(now())
 
   @@map("stock_movements")
@@ -90,31 +101,63 @@ model Customer {
   id        String   @id @default(uuid())
   name      String
   phone     String?
+  note      String?
   createdAt DateTime @default(now())
 
-  sales Sale[]
+  sales    Sale[]
+  payments CustomerPayment[]
 
   @@map("customers")
+  @@index([name])
+}
+
+// The settlement ledger. Each row is money a customer handed over to pay
+// down what they owe — never edited, only added to, so the audit trail of
+// a debt being cleared stays intact.
+model CustomerPayment {
+  id             String   @id @default(uuid())
+  customerId     String
+  customer       Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  amount         Decimal  @db.Decimal(12, 2)
+  method         String   @default("CASH")
+  note           String?
+  receivedById   String?
+  receivedBy     User?    @relation(fields: [receivedById], references: [id], onDelete: SetNull)
+  receivedByName String
+  createdAt      DateTime @default(now())
+
+  @@map("customer_payments")
+  @@index([customerId])
+  @@index([createdAt])
 }
 
 model Sale {
-  id         String     @id @default(uuid())
-  receiptNo  Int        @unique @default(autoincrement())
-  customerId String?
-  customer   Customer?  @relation(fields: [customerId], references: [id])
-  cashierId  String
-  cashier    User       @relation(fields: [cashierId], references: [id])
-  subtotal   Decimal    @db.Decimal(12, 2)
-  discount   Decimal    @default(0) @db.Decimal(12, 2)
-  total      Decimal    @db.Decimal(12, 2)
-  status     SaleStatus @default(COMPLETED)
-  createdAt  DateTime   @default(now())
+  id           String     @id @default(uuid())
+  receiptNo    Int        @unique @default(autoincrement())
+  customerId   String?
+  customer     Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerName String?
+  cashierId    String?
+  cashier      User?      @relation(fields: [cashierId], references: [id], onDelete: SetNull)
+  cashierName  String
+  subtotal     Decimal    @db.Decimal(12, 2)
+  discount     Decimal    @default(0) @db.Decimal(12, 2)
+  total        Decimal    @db.Decimal(12, 2)
+  // Money actually handed over at the till. A CASH sale always has
+  // amountPaid == total; a CREDIT sale may be 0 (took the goods, pays
+  // later) or any deposit up to the total. total - amountPaid is what
+  // this sale contributed to the customer's debt.
+  paymentMethod PaymentMethod @default(CASH)
+  amountPaid    Decimal       @default(0) @db.Decimal(12, 2)
+  status        SaleStatus    @default(COMPLETED)
+  createdAt     DateTime      @default(now())
 
   items SaleItem[]
 
   @@map("sales")
   @@index([createdAt])
   @@index([cashierId])
+  @@index([customerId])
 }
 
 model SaleItem {
@@ -133,8 +176,9 @@ model SaleItem {
 
 model AuditLog {
   id         String   @id @default(uuid())
-  userId     String
-  user       User     @relation(fields: [userId], references: [id])
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userName   String
   action     String
   entityType String
   entityId   String?

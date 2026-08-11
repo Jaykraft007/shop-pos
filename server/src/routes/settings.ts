@@ -6,7 +6,6 @@ import { authenticate, requireRole } from '../middleware/auth';
 import { writeAudit } from '../utils/audit';
 
 const router = Router();
-router.use(authenticate);
 
 async function getOrCreateSettings() {
   return prisma.shopSettings.upsert({
@@ -15,6 +14,16 @@ async function getOrCreateSettings() {
     create: { id: 1 },
   });
 }
+
+// Deliberately before authenticate(): the sign-in screen has to show the
+// shop's name to someone who isn't signed in yet. Only the name is exposed
+// here — never the phone number or anything else on the record.
+router.get('/public', async (_req, res) => {
+  const settings = await getOrCreateSettings();
+  res.json({ name: settings.name });
+});
+
+router.use(authenticate);
 
 // Any signed-in user can read this — a cashier printing a receipt needs the
 // shop name and phone number too, not just the owner.
@@ -37,7 +46,7 @@ router.patch('/', requireRole(Role.ADMIN), async (req, res) => {
     data: { name: parsed.data.name, phone: parsed.data.phone || null },
   });
 
-  await writeAudit({ userId: req.user!.id, action: 'SETTINGS_UPDATE', entityType: 'System', before, after: settings });
+  await writeAudit({ user: req.user!, action: 'SETTINGS_UPDATE', entityType: 'System', before, after: settings });
   res.json(settings);
 });
 

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, Plus, ShieldCheck, UserRound, Users } from 'lucide-react';
+import { KeyRound, Plus, ShieldCheck, Trash2, UserRound, Users } from 'lucide-react';
 import { api, apiErrorMessage } from '../lib/api';
 import { dateTime } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
@@ -26,6 +26,7 @@ export default function UsersPage() {
   const queryClient = useQueryClient();
   const [formOpen, setFormOpen] = useState(false);
   const [passwordTarget, setPasswordTarget] = useState<User | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
 
   const usersQuery = useQuery({
     queryKey: ['users'],
@@ -130,6 +131,16 @@ export default function UsersPage() {
                       >
                         {u.active ? 'Disable' : 'Enable'}
                       </button>
+                      {/* Deliberately distinct from Disable above: this one
+                          removes the account for good. */}
+                      <button
+                        onClick={() => setDeleteTarget(u)}
+                        disabled={isSelf}
+                        title={isSelf ? "You can't delete your own account" : 'Delete this account permanently'}
+                        className="rounded-md p-2 text-muted-500 transition-colors hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-500"
+                      >
+                        <Trash2 size={15} />
+                      </button>
                     </div>
                   </Td>
                 </tr>
@@ -141,7 +152,61 @@ export default function UsersPage() {
 
       {formOpen && <AddStaffModal onClose={() => setFormOpen(false)} />}
       {passwordTarget && <PasswordModal user={passwordTarget} onClose={() => setPasswordTarget(null)} />}
+      {deleteTarget && <DeleteStaffModal user={deleteTarget} onClose={() => setDeleteTarget(null)} />}
     </div>
+  );
+}
+
+/** Deleting a staff account is permanent, so it asks for the username to be
+    typed out rather than relying on a single click landing in the right row. */
+function DeleteStaffModal({ user, onClose }: { user: User; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const [confirmText, setConfirmText] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const deleteMutation = useMutation({
+    mutationFn: async () => (await api.delete(`/users/${user.id}`)).data,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['users'] });
+      onClose();
+    },
+    onError: (err) => setError(apiErrorMessage(err, 'Could not delete this account')),
+  });
+
+  const confirmed = confirmText.trim().toLowerCase() === user.username.toLowerCase();
+
+  return (
+    <Modal
+      title={`Delete ${user.name}?`}
+      description={`@${user.username} · ${user.role === 'ADMIN' ? 'Owner' : 'Cashier'}`}
+      onClose={onClose}
+      width="max-w-md"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={() => confirmed && deleteMutation.mutate()} disabled={!confirmed || deleteMutation.isPending}>
+            {deleteMutation.isPending ? 'Deleting…' : 'Delete account'}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <p className="text-sm text-muted-600">
+          They will no longer be able to sign in, and the account disappears from this list for good.{' '}
+          <span className="font-bold text-body">Your books are not affected</span> — their past sales, stock changes and
+          activity history stay exactly as they are, still showing their name.
+        </p>
+        <Field
+          label={`Type ${user.username} to confirm`}
+          value={confirmText}
+          onChange={(e) => setConfirmText(e.target.value)}
+          autoFocus
+        />
+        {error && <Alert>{error}</Alert>}
+      </div>
+    </Modal>
   );
 }
 

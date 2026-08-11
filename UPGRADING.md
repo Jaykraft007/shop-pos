@@ -1,0 +1,150 @@
+# Upgrading a shop that's already running an older version
+
+Read this if a shop is **already using this app** with real sales in it, and
+you want to move them to a newer version without losing anything.
+
+Your existing data stays exactly where it is. The upgrade does not touch your
+sales, products, staff or customers — it only adds the new things the new
+version needs.
+
+Take your time. Step 1 is the one that makes everything else safe to try.
+
+---
+
+## Step 1 — Take a backup first. Don't skip this.
+
+This is the only step that can't be done afterwards.
+
+If the app is currently running, open it, go to **Manage → Backups**, and
+click **Back up now**. Wait for the new file to appear in the list.
+
+If the app won't start, take the backup from a terminal instead:
+
+```
+cd C:\Users\user\Documents\shop-pos
+npm run backup --prefix server
+```
+
+Either way, open the `backups` folder and confirm there's a file with
+today's date in it. If anything goes wrong later, [RESTORE.md](RESTORE.md)
+puts the shop back exactly as it is right now.
+
+---
+
+## Step 2 — Stop the app
+
+Close the black server window (click into it and press `Ctrl+C`, or just
+close it). Also close the browser tab.
+
+Upgrading while it's running will fail — the running app holds files that
+need replacing.
+
+---
+
+## Step 3 — Put the new version in place
+
+Download or copy the new version over the shop's existing folder.
+
+**Two things must survive this step:**
+
+| Keep | Why |
+|---|---|
+| `server\.env` | Holds the database password and sign-in secret. **This file is not included in the download** — the shop's existing one must stay. Without it the app cannot find its own database. |
+| `backups\` | The shop's safety net. |
+
+**One thing must NOT be copied across:**
+
+- `node_modules` folders (there are three: in the main folder, in `server`,
+  and in `client`). If an old one is left behind mixed with new code, you
+  get confusing errors. If in doubt, delete all three — step 4 rebuilds
+  them.
+
+If you're unsure whether `server\.env` survived: open the `server` folder
+and check the file is there. If it's missing, copy it back from the backup
+of the old folder before continuing. Don't guess at recreating it — the
+password has to match the database exactly.
+
+---
+
+## Step 4 — Install and start
+
+Open a terminal in the shop's folder (Start → type `cmd` → Enter, then
+`cd` to the folder), and run:
+
+```
+npm run setup
+```
+
+This takes a few minutes and prints a lot of text. Warnings that say `npm
+warn deprecated` are normal and can be ignored.
+
+Then just start the app the way the shop normally does — **double-click
+`Start Shop POS.bat`**.
+
+That's it. The app applies any database updates by itself on startup, and
+tells you if it can't. You don't need to run any database commands by hand.
+
+---
+
+## Step 5 — Check it worked
+
+Sign in and confirm:
+
+- The **Dashboard** shows the shop's real figures, not zeros
+- **Sales** still lists past receipts, with the right staff names on them
+- **Products** still shows the shop's stock
+
+If all three look right, the upgrade is done.
+
+---
+
+## What actually changed in the database
+
+For reassurance, when moving to the customer-credit version:
+
+- **Nothing is deleted or overwritten.** Only new columns are added.
+- **Every past sale is treated as paid in full**, which is what it was —
+  so no customer suddenly appears to owe money.
+- **Past sales keep the staff name on them**, stored as text. That's what
+  lets a staff account be deleted later without damaging old records.
+- The change is **not reversible** without the backup from step 1. That's
+  what step 1 is for.
+
+---
+
+## Troubleshooting
+
+**`'concurrently' is not recognized as an internal or external command`**
+The main folder's dependencies weren't installed. Run `npm install` on its
+own (no `--prefix`) in the shop's main folder, then start the app again.
+Older versions of `npm run setup` skipped this — the current one doesn't.
+
+**`'prisma' is not recognized...`**
+`npm run setup` didn't finish. Scroll up in the terminal to find the real
+error — it's usually a network problem (see the next entry). Fix that, run
+`npm run setup` again, and check it completes without errors this time.
+
+**`getaddrinfo ENOENT registry.npmjs.org`, or `tarball ... seems to be corrupted`**
+The computer couldn't reach the internet to download the code libraries.
+This is a network problem, not an app problem. Check the connection, then:
+
+```
+npm cache clean --force
+npm run setup
+```
+
+**A prompt saying `Need to install the following packages: prisma@7...`**
+Something is running `npx prisma` directly. Don't accept it — that fetches
+the wrong version. Press `Ctrl+C` and use `npm run migrate` from the shop's
+main folder instead, which uses the correct version already installed.
+
+**`Can't reach database server at 127.0.0.1:5432`**
+PostgreSQL isn't running. Start it from Windows Services (Start → type
+`services.msc` → find the `postgresql` entry → Start), then try again.
+
+**`Environment variable not found: DATABASE_URL`**
+`server\.env` is missing — see step 3. Restore it from the old folder.
+
+**Anything else**
+Stop. The shop's data is still safe in the backup from step 1. Copy the
+exact error text somewhere and get help rather than trying more commands.

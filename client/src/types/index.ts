@@ -39,14 +39,49 @@ export interface StockMovement {
   quantityChange: number;
   note?: string | null;
   createdAt: string;
-  user: { name: string };
+  /** Snapshot of who made the change — survives that staff account being deleted. */
+  userName: string;
+  user?: { name: string } | null;
 }
 
 export interface Customer {
   id: string;
   name: string;
   phone?: string | null;
+  note?: string | null;
   createdAt: string;
+}
+
+/** A row in the customers list — money figures come from the server as
+    exact decimal strings, never floats. */
+export interface CustomerAccount extends Customer {
+  totalBought: string;
+  owed: string;
+  saleCount: number;
+}
+
+export interface CustomerPayment {
+  id: string;
+  customerId: string;
+  amount: string;
+  method: string;
+  note?: string | null;
+  receivedByName: string;
+  createdAt: string;
+}
+
+/** A sale as shown on a customer's account, with how much of it is still
+    unpaid after their payments are applied oldest-first. */
+export interface CustomerAccountSale extends Sale {
+  remaining: string;
+}
+
+export interface CustomerAccountDetail extends CustomerAccount {
+  /** Left over after every debt is cleared — happens when a paid-for credit
+      sale is later voided. Shown as credit the shop owes them. */
+  creditInHand: string;
+  sales: CustomerAccountSale[];
+  payments: CustomerPayment[];
 }
 
 export type SaleStatus = 'COMPLETED' | 'VOID';
@@ -60,16 +95,24 @@ export interface SaleItem {
   part?: { name: string; sku: string };
 }
 
+export type PaymentMethod = 'CASH' | 'CREDIT';
+
 export interface Sale {
   id: string;
   receiptNo: number;
   customerId?: string | null;
+  customerName?: string | null;
   customer?: Customer | null;
-  cashierId: string;
-  cashier?: { name: string };
+  cashierId?: string | null;
+  /** Snapshot of who served — survives that staff account being deleted. */
+  cashierName: string;
+  cashier?: { name: string } | null;
   subtotal: string;
   discount: string;
   total: string;
+  paymentMethod: PaymentMethod;
+  /** Handed over at the till. On a cash sale this equals total. */
+  amountPaid: string;
   status: SaleStatus;
   createdAt: string;
   items: SaleItem[];
@@ -77,8 +120,10 @@ export interface Sale {
 
 export interface AuditLog {
   id: string;
-  userId: string;
-  user: { name: string; username: string };
+  userId?: string | null;
+  /** Snapshot of who acted — survives that staff account being deleted. */
+  userName: string;
+  user?: { name: string; username: string } | null;
   action: string;
   entityType: string;
   entityId?: string | null;
@@ -93,6 +138,9 @@ export interface DashboardSummary {
   lowStockParts: { id: string; name: string; sku: string; quantity: number; reorderLevel: number }[];
   totalActiveParts: number;
   inventoryCostValue: string;
+  /** Total still owed across all customers on credit. */
+  customerCreditOwed: string;
+  customersOwingCount: number;
 }
 
 export interface BackupFile {

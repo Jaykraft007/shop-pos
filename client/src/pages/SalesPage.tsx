@@ -32,8 +32,10 @@ function SaleRow({ sale, canVoid, onVoid }: { sale: Sale; canVoid: boolean; onVo
         <Td>
           <p className="text-body">{dateTime(sale.createdAt)}</p>
         </Td>
-        <Td className="text-muted-600">{sale.cashier?.name ?? '—'}</Td>
-        <Td className="text-muted-600">{sale.customer?.name ?? 'Walk-in'}</Td>
+        <Td className="text-muted-600">{sale.cashierName}</Td>
+        {/* Falls back to the snapshot so a deleted customer's sale doesn't
+            wrongly read as a walk-in. */}
+        <Td className="text-muted-600">{sale.customer?.name ?? sale.customerName ?? 'Walk-in'}</Td>
         <Td className="text-right">
           <span className={cx('font-bold tabular', voided && 'line-through')}>{money(sale.total)}</span>
         </Td>
@@ -321,7 +323,7 @@ export default function SalesPage() {
               ))}
             </ul>
             <p className="mt-2 text-xs text-muted-500">
-              Rung up by {voidTarget.cashier?.name ?? 'staff'} at {timeOnly(voidTarget.createdAt)}
+              Rung up by {voidTarget.cashierName} at {timeOnly(voidTarget.createdAt)}
             </p>
           </div>
           {voidError && (

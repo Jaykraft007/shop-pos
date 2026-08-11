@@ -103,9 +103,14 @@ export default function AuditPage() {
               <tr key={log.id} className="transition-colors hover:bg-paper/60">
                 <Td className="whitespace-nowrap text-muted-500">{dateTime(log.createdAt)}</Td>
                 <Td>
-                  <span className="font-bold text-body">{log.user?.name ?? 'Unknown'}</span>
-                  {log.user?.username && (
+                  {/* The snapshot, not the relation — the relation goes null
+                      when that staff account is deleted, but the log must
+                      still say who did this. */}
+                  <span className="font-bold text-body">{log.userName}</span>
+                  {log.user?.username ? (
                     <span className="ml-1.5 font-mono text-[11px] text-muted-400">@{log.user.username}</span>
+                  ) : (
+                    <span className="ml-1.5 text-[11px] text-muted-400">(deleted)</span>
                   )}
                 </Td>
                 <Td>

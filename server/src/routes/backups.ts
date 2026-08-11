@@ -19,7 +19,7 @@ router.get('/', (_req, res) => {
 router.post('/run', async (req, res) => {
   try {
     const file = await runBackup();
-    await writeAudit({ userId: req.user!.id, action: 'BACKUP_RUN', entityType: 'System', after: { file } });
+    await writeAudit({ user: req.user!, action: 'BACKUP_RUN', entityType: 'System', after: { file } });
     res.json({ ok: true, file });
   } catch (err: any) {
     res.status(500).json({ error: err.message ?? 'Backup failed' });

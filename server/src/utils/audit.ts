@@ -1,7 +1,9 @@
 import { prisma } from '../prisma';
 
 interface AuditParams {
-  userId: string;
+  /** The acting user. Their name is snapshotted onto the entry so the log
+      still reads correctly after that staff account is deleted. */
+  user: { id: string; name: string };
   action: string;
   entityType: string;
   entityId?: string;
@@ -12,7 +14,8 @@ interface AuditParams {
 export async function writeAudit(params: AuditParams) {
   await prisma.auditLog.create({
     data: {
-      userId: params.userId,
+      userId: params.user.id,
+      userName: params.user.name,
       action: params.action,
       entityType: params.entityType,
       entityId: params.entityId,

@@ -8,6 +8,7 @@ import InventoryPage from './pages/InventoryPage';
 import SalesPage from './pages/SalesPage';
 import DashboardPage from './pages/DashboardPage';
 import CustomersPage from './pages/CustomersPage';
+import CustomerAccountPage from './pages/CustomerAccountPage';
 import UsersPage from './pages/UsersPage';
 import AuditPage from './pages/AuditPage';
 import BackupsPage from './pages/BackupsPage';
@@ -54,14 +55,10 @@ function App() {
             </ProtectedRoute>
           }
         />
-        <Route
-          path="/customers"
-          element={
-            <ProtectedRoute roles={['ADMIN']}>
-              <CustomersPage />
-            </ProtectedRoute>
-          }
-        />
+        {/* Open to sales staff too — they can take a debt payment at the
+            till. Editing and deleting stay admin-only inside the page. */}
+        <Route path="/customers" element={<CustomersPage />} />
+        <Route path="/customers/:customerId" element={<CustomerAccountPage />} />
         <Route
           path="/users"
           element={

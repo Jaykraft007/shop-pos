@@ -31,6 +31,8 @@ export default function SettingsPage() {
     onSuccess: (settings) => {
       queryClient.setQueryData(['shop-settings'], settings);
       queryClient.invalidateQueries({ queryKey: ['receipt-settings'] });
+      // Repaints the sidebar, header and tab title straight away.
+      queryClient.invalidateQueries({ queryKey: ['shop-name'] });
       setError(null);
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
@@ -43,14 +45,14 @@ export default function SettingsPage() {
   return (
     <div className="flex flex-col gap-5">
       <p className="max-w-lg text-sm text-muted-500">
-        This is what customers see printed at the top of every receipt — not the "Tilla" branding in the sidebar,
-        which is just this app's name.
+        Your shop's name is used throughout the app — in the sidebar, on the sign-in screen, in the browser tab, and
+        printed at the top of every receipt. Change it here and it changes everywhere.
       </p>
 
       <div className="max-w-md rounded-card border border-line-200 bg-surface shadow-raise">
         <div className="flex items-center gap-2 border-b border-line-100 px-5 py-3.5">
           <Store size={16} className="text-muted-500" />
-          <h2 className="text-sm font-bold text-body">Receipt details</h2>
+          <h2 className="text-sm font-bold text-body">Shop details</h2>
         </div>
 
         <div className="p-5">

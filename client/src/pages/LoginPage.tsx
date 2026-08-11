@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useShopTitle } from '../lib/useShopName';
 import { Alert, Button, Field } from '../components/ui';
 
 export default function LoginPage() {
@@ -12,6 +13,8 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Hook stays above the early return below so its order never changes.
+  const shopName = useShopTitle('Sign in');
 
   if (user) {
     const redirectTo = (location.state as { from?: string } | null)?.from ?? '/';
@@ -47,7 +50,7 @@ export default function LoginPage() {
             <span className="flex size-9 items-center justify-center rounded-md bg-jade-600 text-base font-extrabold text-white">
               ₦
             </span>
-            <span className="text-base font-extrabold tracking-tight text-white">Tilla</span>
+            <span className="text-base font-extrabold tracking-tight text-white">{shopName}</span>
           </div>
 
           <div>
@@ -81,7 +84,7 @@ export default function LoginPage() {
             <span className="flex size-9 items-center justify-center rounded-md bg-jade-600 text-base font-extrabold text-white">
               ₦
             </span>
-            <span className="text-base font-extrabold tracking-tight text-body">Tilla</span>
+            <span className="text-base font-extrabold tracking-tight text-body">{shopName}</span>
           </div>
 
           <h1 className="text-2xl font-extrabold tracking-tight text-body">Sign in</h1>

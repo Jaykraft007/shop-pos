@@ -38,7 +38,7 @@ router.post('/', async (req, res) => {
     select: { id: true, name: true, username: true, role: true, active: true, createdAt: true },
   });
 
-  await writeAudit({ userId: req.user!.id, action: 'USER_CREATE', entityType: 'User', entityId: user.id, after: user });
+  await writeAudit({ user: req.user!, action: 'USER_CREATE', entityType: 'User', entityId: user.id, after: user });
   res.status(201).json(user);
 });
 
@@ -67,7 +67,7 @@ router.patch('/:id', async (req, res) => {
   });
 
   await writeAudit({
-    userId: req.user!.id,
+    user: req.user!,
     action: 'USER_UPDATE',
     entityType: 'User',
     entityId: user.id,
@@ -75,6 +75,39 @@ router.patch('/:id', async (req, res) => {
     after: user,
   });
   res.json(user);
+});
+
+// DELETE /api/users/:id — a real delete, not a deactivation. The staff row
+// goes; their sales, stock movements and audit entries stay, still showing
+// their name from the snapshot columns written when those records were made.
+router.delete('/:id', async (req, res) => {
+  const { id } = req.params;
+
+  const user = await prisma.user.findUnique({ where: { id } });
+  if (!user) return res.status(404).json({ error: 'Staff member not found' });
+
+  // Both of these would lock the owner out of their own till.
+  if (id === req.user!.id) {
+    return res.status(400).json({ error: 'You cannot delete the account you are signed in with' });
+  }
+  if (user.role === Role.ADMIN) {
+    const adminCount = await prisma.user.count({ where: { role: Role.ADMIN } });
+    if (adminCount <= 1) {
+      return res.status(400).json({ error: 'This is the only owner account — deleting it would lock everyone out' });
+    }
+  }
+
+  // Audited before the row is gone, so the log records who was removed.
+  await writeAudit({
+    user: req.user!,
+    action: 'USER_DELETE',
+    entityType: 'User',
+    entityId: user.id,
+    before: { name: user.name, username: user.username, role: user.role, active: user.active },
+  });
+
+  await prisma.user.delete({ where: { id } });
+  res.json({ ok: true });
 });
 
 export default router;

@@ -104,11 +104,11 @@ router.post('/', requireRole(Role.ADMIN), async (req, res) => {
 
   if (part.quantity > 0) {
     await prisma.stockMovement.create({
-      data: { partId: part.id, type: MovementType.RESTOCK, quantityChange: part.quantity, note: 'Initial stock', userId: req.user!.id },
+      data: { partId: part.id, type: MovementType.RESTOCK, quantityChange: part.quantity, note: 'Initial stock', userId: req.user!.id, userName: req.user!.name },
     });
   }
 
-  await writeAudit({ userId: req.user!.id, action: 'PART_CREATE', entityType: 'Part', entityId: part.id, after: part });
+  await writeAudit({ user: req.user!, action: 'PART_CREATE', entityType: 'Part', entityId: part.id, after: part });
   res.status(201).json(part);
 });
 
@@ -140,7 +140,7 @@ router.patch('/:id', requireRole(Role.ADMIN), async (req, res) => {
 
   const part = await prisma.part.update({ where: { id }, data: updateData, select: partSelectAdmin });
 
-  await writeAudit({ userId: req.user!.id, action: 'PART_UPDATE', entityType: 'Part', entityId: part.id, before, after: part });
+  await writeAudit({ user: req.user!, action: 'PART_UPDATE', entityType: 'Part', entityId: part.id, before, after: part });
   res.json(part);
 });
 
@@ -163,11 +163,11 @@ router.post('/:id/stock', requireRole(Role.ADMIN), async (req, res) => {
 
   const [updated] = await prisma.$transaction([
     prisma.part.update({ where: { id: part.id }, data: { quantity: newQuantity }, select: partSelectAdmin }),
-    prisma.stockMovement.create({ data: { partId: part.id, type, quantityChange, note, userId: req.user!.id } }),
+    prisma.stockMovement.create({ data: { partId: part.id, type, quantityChange, note, userId: req.user!.id, userName: req.user!.name } }),
   ]);
 
   await writeAudit({
-    userId: req.user!.id,
+    user: req.user!,
     action: 'STOCK_ADJUST',
     entityType: 'Part',
     entityId: part.id,
@@ -183,7 +183,7 @@ router.delete('/:id', requireRole(Role.ADMIN), async (req, res) => {
   if (!before) return res.status(404).json({ error: 'Part not found' });
 
   const part = await prisma.part.update({ where: { id }, data: { active: false }, select: partSelectAdmin });
-  await writeAudit({ userId: req.user!.id, action: 'PART_DEACTIVATE', entityType: 'Part', entityId: part.id, before: { active: before.active }, after: { active: false } });
+  await writeAudit({ user: req.user!, action: 'PART_DEACTIVATE', entityType: 'Part', entityId: part.id, before: { active: before.active }, after: { active: false } });
   res.json(part);
 });
 

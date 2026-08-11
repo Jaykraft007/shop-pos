@@ -1,10 +1,11 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, UsersRound } from 'lucide-react';
+import { ChevronRight, Plus, Search, UsersRound } from 'lucide-react';
 import { api, apiErrorMessage } from '../lib/api';
-import { dateTime } from '../lib/format';
+import { money } from '../lib/format';
 import { Alert, Button, EmptyState, Field, Modal, Skeleton, TableFrame, Td, Th, Thead } from '../components/ui';
-import type { Customer } from '../types';
+import type { CustomerAccount } from '../types';
 
 export default function CustomersPage() {
   const queryClient = useQueryClient();
@@ -15,14 +16,15 @@ export default function CustomersPage() {
   const [error, setError] = useState<string | null>(null);
 
   const customersQuery = useQuery({
-    queryKey: ['customers-admin', search],
-    queryFn: async () => (await api.get<Customer[]>('/customers', { params: { search: search || undefined } })).data,
+    queryKey: ['customers', 'list', search],
+    queryFn: async () =>
+      (await api.get<CustomerAccount[]>('/customers', { params: { search: search || undefined } })).data,
   });
 
   const createMutation = useMutation({
     mutationFn: async () => (await api.post('/customers', { name, phone: phone || undefined })).data,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['customers-admin'] });
+      queryClient.invalidateQueries({ queryKey: ['customers'] });
       setName('');
       setPhone('');
       setError(null);
@@ -32,6 +34,7 @@ export default function CustomersPage() {
   });
 
   const customers = customersQuery.data ?? [];
+  const totalOwed = customers.reduce((sum, c) => sum + Math.max(Number(c.owed), 0), 0);
 
   return (
     <div className="flex flex-col gap-5">
@@ -50,6 +53,13 @@ export default function CustomersPage() {
           Add customer
         </Button>
       </div>
+
+      {totalOwed > 0 && (
+        <div className="flex items-baseline justify-between gap-3 rounded-card border border-amber-100 bg-amber-50 px-5 py-3.5">
+          <span className="text-sm font-bold text-amber-900">Owed to you on this page</span>
+          <span className="text-xl font-extrabold tracking-tight text-amber-900 tabular">{money(totalOwed)}</span>
+        </div>
+      )}
 
       {customersQuery.isLoading ? (
         <div className="flex flex-col gap-2">
@@ -75,17 +85,47 @@ export default function CustomersPage() {
             <tr>
               <Th>Name</Th>
               <Th>Phone</Th>
-              <Th>Added</Th>
+              <Th className="text-right">Total bought</Th>
+              <Th className="text-right">Owing</Th>
+              <Th />
             </tr>
           </Thead>
           <tbody className="divide-y divide-line-100">
-            {customers.map((c) => (
-              <tr key={c.id} className="transition-colors hover:bg-paper/60">
-                <Td className="font-bold">{c.name}</Td>
-                <Td className="font-mono text-[13px] text-muted-600">{c.phone ?? '—'}</Td>
-                <Td className="text-muted-500">{dateTime(c.createdAt)}</Td>
-              </tr>
-            ))}
+            {customers.map((c) => {
+              const owed = Number(c.owed);
+              return (
+                <tr key={c.id} className="transition-colors hover:bg-paper/60">
+                  <Td>
+                    <Link to={`/customers/${c.id}`} className="font-bold text-body hover:text-jade-700">
+                      {c.name}
+                    </Link>
+                    <span className="block text-[11px] text-muted-500">
+                      {c.saleCount} {c.saleCount === 1 ? 'purchase' : 'purchases'}
+                    </span>
+                  </Td>
+                  <Td className="font-mono text-[13px] text-muted-600">{c.phone ?? '—'}</Td>
+                  <Td className="text-right font-bold text-body tabular">{money(c.totalBought)}</Td>
+                  <Td className="text-right tabular">
+                    {owed > 0 ? (
+                      <span className="font-extrabold text-amber-700">{money(owed)}</span>
+                    ) : owed < 0 ? (
+                      <span className="font-bold text-jade-700">{money(-owed)} credit</span>
+                    ) : (
+                      <span className="text-muted-400">—</span>
+                    )}
+                  </Td>
+                  <Td className="text-right">
+                    <Link
+                      to={`/customers/${c.id}`}
+                      aria-label={`Open ${c.name}'s account`}
+                      className="inline-flex items-center text-muted-400 transition-colors hover:text-body"
+                    >
+                      <ChevronRight size={17} />
+                    </Link>
+                  </Td>
+                </tr>
+              );
+            })}
           </tbody>
         </TableFrame>
       )}
@@ -93,7 +133,7 @@ export default function CustomersPage() {
       {formOpen && (
         <Modal
           title="Add customer"
-          description="Handy for receipts and tracking repeat buyers."
+          description="Handy for receipts, credit sales and tracking repeat buyers."
           onClose={() => setFormOpen(false)}
           width="max-w-md"
           footer={

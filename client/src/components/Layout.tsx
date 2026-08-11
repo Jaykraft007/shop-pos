@@ -15,6 +15,7 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useShopTitle } from '../lib/useShopName';
 import { cx } from './ui';
 import type { Role } from '../types';
 
@@ -33,7 +34,9 @@ const primaryNav: NavItem[] = [
 ];
 
 const manageNav: NavItem[] = [
-  { to: '/customers', label: 'Customers', icon: UsersRound, roles: ['ADMIN'] },
+  // Not admin-only: a customer can walk in and settle a debt with whoever is
+  // at the till. Editing and deleting are still gated inside the page.
+  { to: '/customers', label: 'Customers', icon: UsersRound },
   { to: '/users', label: 'Staff', icon: Users, roles: ['ADMIN'] },
   { to: '/audit', label: 'Activity', icon: ClipboardList, roles: ['ADMIN'] },
   { to: '/backups', label: 'Backups', icon: DatabaseBackup, roles: ['ADMIN'] },
@@ -148,9 +151,10 @@ function UserMenu() {
 export default function Layout() {
   const { user } = useAuth();
   const location = useLocation();
-  if (!user) return null;
-
+  // Both hooks run before the early return below — order has to stay stable.
   const current = [...primaryNav, ...manageNav].find((item) => location.pathname.startsWith(item.to));
+  const shopName = useShopTitle(current?.label);
+  if (!user) return null;
 
   return (
     <div className="flex h-full">
@@ -159,7 +163,7 @@ export default function Layout() {
           <span className="flex size-8 items-center justify-center rounded-md bg-jade-600 text-sm font-extrabold text-white">
             ₦
           </span>
-          <span className="text-[15px] font-extrabold tracking-tight text-white">Tilla</span>
+          <span className="truncate text-[15px] font-extrabold tracking-tight text-white">{shopName}</span>
         </div>
 
         <nav className="flex flex-1 flex-col gap-6 overflow-y-auto">
@@ -193,7 +197,7 @@ export default function Layout() {
 
       <div className="flex min-w-0 flex-1 flex-col overflow-y-auto pb-16 md:pb-0">
         <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center border-b border-line-200 bg-paper/85 px-5 backdrop-blur-md md:px-8">
-          <h1 className="text-[15px] font-extrabold tracking-tight text-body">{current?.label ?? 'Tilla'}</h1>
+          <h1 className="text-[15px] font-extrabold tracking-tight text-body">{current?.label ?? shopName}</h1>
         </header>
         <main className="flex-1 px-5 py-6 md:px-8">
           <Outlet />
