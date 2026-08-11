@@ -52,12 +52,15 @@ Download or copy the new version over the shop's existing folder.
 | `server\.env` | Holds the database password and sign-in secret. **This file is not included in the download** — the shop's existing one must stay. Without it the app cannot find its own database. |
 | `backups\` | The shop's safety net. |
 
-**One thing must NOT be copied across:**
+**What about the `node_modules` folders?**
 
-- `node_modules` folders (there are three: in the main folder, in `server`,
-  and in `client`). If an old one is left behind mixed with new code, you
-  get confusing errors. If in doubt, delete all three — step 4 rebuilds
-  them.
+You can leave them. There are three (main folder, `server`, `client`) and
+they hold downloaded code, not the shop's data. The app rebuilds the part
+that matters — the database client — automatically on every start, so a
+leftover old one can't leave you running a mismatched version.
+
+Deleting all three is still the cleanest option if you have the time and a
+decent connection, since step 4 then rebuilds them from scratch.
 
 If you're unsure whether `server\.env` survived: open the `server` folder
 and check the file is there. If it's missing, copy it back from the backup
@@ -68,21 +71,25 @@ password has to match the database exactly.
 
 ## Step 4 — Install and start
 
-Open a terminal in the shop's folder (Start → type `cmd` → Enter, then
-`cd` to the folder), and run:
+Just start the app the way the shop normally does — **double-click
+`Start Shop POS.bat`**.
+
+That's it. On startup it applies any database updates and rebuilds its
+database client to match, then launches. If anything fails it stops and
+says so instead of starting in a half-updated state. You don't need to run
+any database commands by hand.
+
+**If it reports a missing package** (for example `'concurrently' is not
+recognized`), the new version needs a library the old one didn't have.
+Open a terminal in the shop's folder (Start → type `cmd` → Enter, then `cd`
+to the folder) and run:
 
 ```
 npm run setup
 ```
 
-This takes a few minutes and prints a lot of text. Warnings that say `npm
-warn deprecated` are normal and can be ignored.
-
-Then just start the app the way the shop normally does — **double-click
-`Start Shop POS.bat`**.
-
-That's it. The app applies any database updates by itself on startup, and
-tells you if it can't. You don't need to run any database commands by hand.
+That takes a few minutes and prints a lot of text — warnings saying `npm
+warn deprecated` are normal. Then double-click the bat file again.
 
 ---
 
