@@ -9,7 +9,7 @@
     "start": "node dist/index.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
-    "migrate": "prisma migrate deploy",
+    "migrate": "prisma migrate deploy && prisma generate",
     "seed": "ts-node-dev --transpile-only src/seed.ts",
     "backup": "ts-node-dev --transpile-only src/backup.ts"
   },
