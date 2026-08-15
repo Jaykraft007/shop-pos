@@ -53,6 +53,7 @@ router.get('/', async (req, res) => {
       id: string;
       name: string;
       phone: string | null;
+      isTailor: boolean;
       createdAt: Date;
       totalBought: string;
       owed: string;
@@ -62,6 +63,7 @@ router.get('/', async (req, res) => {
     SELECT c.id,
            c.name,
            c.phone,
+           c."isTailor",
            c."createdAt",
            COALESCE(s.total_bought, 0)::text                          AS "totalBought",
            (COALESCE(s.unpaid, 0) - COALESCE(p.paid, 0))::text        AS owed,
@@ -134,6 +136,13 @@ const customerSchema = z.object({
   name: z.string().min(1, 'A name is required'),
   phone: z.string().optional(),
   note: z.string().optional(),
+  /**
+   * Open to anyone at the till: a tailor who turns up while the owner is out
+   * should not be turned away. It grants a standing discount, so it is
+   * recorded under its own audit action rather than buried in a field diff —
+   * every one ever granted is then one glance in Activity.
+   */
+  isTailor: z.boolean().optional(),
 });
 
 router.post('/', async (req, res) => {
@@ -141,10 +150,56 @@ router.post('/', async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
 
   const customer = await prisma.customer.create({
-    data: { name: parsed.data.name, phone: parsed.data.phone || null, note: parsed.data.note || null },
+    data: {
+      name: parsed.data.name,
+      phone: parsed.data.phone || null,
+      note: parsed.data.note || null,
+      isTailor: parsed.data.isTailor ?? false,
+    },
   });
+
+  if (customer.isTailor) {
+    await writeAudit({
+      user: req.user!,
+      action: 'CUSTOMER_TAILOR_SET',
+      entityType: 'Customer',
+      entityId: customer.id,
+      after: { customer: customer.name, isTailor: true },
+    });
+  }
   await writeAudit({ user: req.user!, action: 'CUSTOMER_CREATE', entityType: 'Customer', entityId: customer.id, after: customer });
   res.status(201).json(customer);
+});
+
+/**
+ * PATCH /api/customers/:id/tailor — mark an existing customer as a tailor.
+ *
+ * Its own route rather than opening up the edit one, which stays admin-only:
+ * a cashier can grant the trade price without also being able to rename a
+ * customer or rewrite their notes.
+ */
+router.patch('/:id/tailor', async (req, res) => {
+  const parsed = z.object({ isTailor: z.boolean() }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
+
+  const before = await prisma.customer.findUnique({ where: { id: req.params.id as string } });
+  if (!before) return res.status(404).json({ error: 'Customer not found' });
+  if (before.isTailor === parsed.data.isTailor) return res.json(before);
+
+  const customer = await prisma.customer.update({
+    where: { id: before.id },
+    data: { isTailor: parsed.data.isTailor },
+  });
+
+  await writeAudit({
+    user: req.user!,
+    action: 'CUSTOMER_TAILOR_SET',
+    entityType: 'Customer',
+    entityId: customer.id,
+    before: { customer: before.name, isTailor: before.isTailor },
+    after: { customer: customer.name, isTailor: customer.isTailor },
+  });
+  res.json(customer);
 });
 
 router.patch('/:id', requireRole(Role.ADMIN), async (req, res) => {
@@ -161,6 +216,8 @@ router.patch('/:id', requireRole(Role.ADMIN), async (req, res) => {
       ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
       ...(parsed.data.phone !== undefined ? { phone: parsed.data.phone || null } : {}),
       ...(parsed.data.note !== undefined ? { note: parsed.data.note || null } : {}),
+      // This route is already admin-only, so no second check is needed here.
+      ...(parsed.data.isTailor !== undefined ? { isTailor: parsed.data.isTailor } : {}),
     },
   });
 

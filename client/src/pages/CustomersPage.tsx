@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, Plus, Search, UsersRound } from 'lucide-react';
 import { api, apiErrorMessage } from '../lib/api';
 import { money } from '../lib/format';
-import { Alert, Button, EmptyState, Field, Modal, Skeleton, TableFrame, Td, Th, Thead } from '../components/ui';
+import { Alert, Badge, Button, EmptyState, Field, Modal, Skeleton, TableFrame, Td, Th, Thead } from '../components/ui';
 import type { CustomerAccount } from '../types';
 
 export default function CustomersPage() {
@@ -13,6 +13,7 @@ export default function CustomersPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [isTailor, setIsTailor] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const customersQuery = useQuery({
@@ -22,11 +23,12 @@ export default function CustomersPage() {
   });
 
   const createMutation = useMutation({
-    mutationFn: async () => (await api.post('/customers', { name, phone: phone || undefined })).data,
+    mutationFn: async () => (await api.post('/customers', { name, phone: phone || undefined, isTailor })).data,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['customers'] });
       setName('');
       setPhone('');
+      setIsTailor(false);
       setError(null);
       setFormOpen(false);
     },
@@ -96,9 +98,12 @@ export default function CustomersPage() {
               return (
                 <tr key={c.id} className="transition-colors hover:bg-paper/60">
                   <Td>
-                    <Link to={`/customers/${c.id}`} className="font-bold text-body hover:text-jade-700">
-                      {c.name}
-                    </Link>
+                    <span className="flex items-center gap-1.5">
+                      <Link to={`/customers/${c.id}`} className="font-bold text-body hover:text-jade-700">
+                        {c.name}
+                      </Link>
+                      {c.isTailor && <Badge tone="jade">Tailor</Badge>}
+                    </span>
                     <span className="block text-[11px] text-muted-500">
                       {c.saleCount} {c.saleCount === 1 ? 'purchase' : 'purchases'}
                     </span>
@@ -158,6 +163,22 @@ export default function CustomersPage() {
               onChange={(e) => setPhone(e.target.value)}
               placeholder="Optional"
             />
+            {/* Open to any staff member, and recorded in Activity under the
+                name of whoever granted it. */}
+            <label className="flex cursor-pointer items-start gap-2.5">
+              <input
+                type="checkbox"
+                checked={isTailor}
+                onChange={(e) => setIsTailor(e.target.checked)}
+                className="mt-0.5 size-4 shrink-0 cursor-pointer accent-jade-600"
+              />
+              <span>
+                <span className="block text-[13px] font-bold text-body">This is a tailor</span>
+                <span className="block text-xs text-muted-500">
+                  They buy at tailor prices wherever one is set.
+                </span>
+              </span>
+            </label>
             {error && <Alert>{error}</Alert>}
           </div>
         </Modal>

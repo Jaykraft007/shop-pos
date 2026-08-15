@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, Ban, Printer, Receipt } from 'lucide-react';
 import { api, apiErrorMessage } from '../lib/api';
-import { money, dateTime, timeOnly } from '../lib/format';
+import { lineQuantityLabel, money, dateTime, timeOnly } from '../lib/format';
+import { useNegotiationEnabled } from '../lib/useShopSettings';
+import ReceiptPrinter from '../components/ReceiptPrinter';
 import { useAuth } from '../context/AuthContext';
 import {
   Badge,
@@ -17,9 +19,72 @@ import {
   Thead,
   cx,
 } from '../components/ui';
-import type { PaginatedSales, Sale } from '../types';
+import type { NegotiationReport, PaginatedSales, Sale } from '../types';
 
-function SaleRow({ sale, canVoid, onVoid }: { sale: Sale; canVoid: boolean; onVoid: (sale: Sale) => void }) {
+/**
+ * Who is giving away how much.
+ *
+ * A generous sale on its own means nothing. The same cashier giving away far
+ * more than everyone else, week after week, is the thing worth looking at —
+ * and it only becomes visible when the figures sit next to each other.
+ */
+function NegotiationPanel({ report }: { report: NegotiationReport }) {
+  const rows = report.cashiers.filter((r) => Number(r.negotiatedOff) > 0);
+  if (rows.length === 0) return null;
+
+  const worst = Math.max(...rows.map((r) => r.percentOfAsking));
+
+  return (
+    <div className="rounded-card border border-line-200 bg-surface shadow-raise">
+      <div className="flex items-center justify-between gap-3 border-b border-line-100 px-5 py-3.5">
+        <h2 className="text-sm font-bold text-body">Prices agreed with customers</h2>
+        <span className="text-[13px] font-bold text-amber-700 tabular">
+          {money(report.totalNegotiatedOff)} in view
+        </span>
+      </div>
+      <ul className="divide-y divide-line-100">
+        {rows.map((row) => (
+          <li key={row.cashierName} className="flex items-center gap-4 px-5 py-3">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-bold text-body">{row.cashierName}</span>
+              <span className="block text-[11px] text-muted-500">
+                {row.saleCount} sale{row.saleCount === 1 ? '' : 's'} · {money(row.sold)} taken
+              </span>
+            </span>
+            <span className="hidden w-32 shrink-0 sm:block">
+              {/* Measured against the whole row, so the one giving away most
+                  is obvious at a glance rather than by reading the numbers. */}
+              <span className="block h-1.5 overflow-hidden rounded-full bg-line-100">
+                <span
+                  className="block h-full rounded-full bg-amber-600"
+                  style={{ width: `${Math.max(4, (row.percentOfAsking / Math.max(worst, 1)) * 100)}%` }}
+                />
+              </span>
+              <span className="mt-1 block text-right text-[10px] text-muted-400">
+                {row.percentOfAsking}% of asking
+              </span>
+            </span>
+            <span className="w-28 shrink-0 text-right text-sm font-extrabold text-amber-700 tabular">
+              {money(row.negotiatedOff)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function SaleRow({
+  sale,
+  canVoid,
+  onVoid,
+  onPrint,
+}: {
+  sale: Sale;
+  canVoid: boolean;
+  onVoid: (sale: Sale) => void;
+  onPrint: (sale: Sale) => void;
+}) {
   const [open, setOpen] = useState(false);
   const voided = sale.status === 'VOID';
 
@@ -35,17 +100,31 @@ function SaleRow({ sale, canVoid, onVoid }: { sale: Sale; canVoid: boolean; onVo
         <Td className="text-muted-600">{sale.cashierName}</Td>
         {/* Falls back to the snapshot so a deleted customer's sale doesn't
             wrongly read as a walk-in. */}
-        <Td className="text-muted-600">{sale.customer?.name ?? sale.customerName ?? 'Walk-in'}</Td>
+        <Td className="text-muted-600">
+          <span className="flex items-center gap-1.5">
+            {sale.customer?.name ?? sale.customerName ?? 'Walk-in'}
+            {sale.pricedAsTailor && <Badge tone="jade">Tailor</Badge>}
+          </span>
+        </Td>
         <Td className="text-right">
           <span className={cx('font-bold tabular', voided && 'line-through')}>{money(sale.total)}</span>
+          {/* Visible without opening the sale: whether a price was agreed on
+              it, and how much was given away. */}
+          {Number(sale.negotiatedOff) > 0 && (
+            <span className="block text-[11px] font-bold text-amber-700 tabular">
+              −{money(sale.negotiatedOff)} agreed
+            </span>
+          )}
         </Td>
         <Td>
           <Badge tone={voided ? 'red' : 'jade'}>{voided ? 'Voided' : 'Paid'}</Badge>
         </Td>
         <Td>
           <div className="flex items-center justify-end gap-1">
+            {/* The sale is already loaded in this list, so reprinting needs
+                neither a new tab nor another request. */}
             <button
-              onClick={() => window.open(`/receipt/${sale.id}`, '_blank')}
+              onClick={() => onPrint(sale)}
               title="Print receipt"
               className="rounded-md p-2 text-muted-500 transition-colors hover:bg-line-100 hover:text-body"
             >
@@ -80,8 +159,16 @@ function SaleRow({ sale, canVoid, onVoid }: { sale: Sale; canVoid: boolean; onVo
                 {sale.items.map((item) => (
                   <li key={item.id} className="flex justify-between gap-4 text-sm">
                     <span className="min-w-0 text-body">
-                      <span className="font-bold">{item.quantity}×</span> {item.part?.name ?? 'Item'}
+                      <span className="font-bold">{lineQuantityLabel(item.quantity, item.part?.unit)}</span>{' '}
+                  {item.part?.name ?? 'Item'}
                       {item.part?.sku && <span className="ml-1.5 font-mono text-[11px] text-muted-400">{item.part.sku}</span>}
+                      {/* The line the owner is looking for: what was asked,
+                          and what it actually went for. */}
+                      {Number(item.listPrice) > Number(item.unitPrice) && (
+                        <span className="ml-1.5 text-[11px] font-bold text-amber-700">
+                          {money(item.unitPrice)} instead of {money(item.listPrice)}
+                        </span>
+                      )}
                     </span>
                     <span className="shrink-0 tabular">{money(item.lineTotal)}</span>
                   </li>
@@ -92,6 +179,12 @@ function SaleRow({ sale, canVoid, onVoid }: { sale: Sale; canVoid: boolean; onVo
                   <dt className="text-muted-500">Subtotal</dt>
                   <dd className="tabular">{money(sale.subtotal)}</dd>
                 </div>
+                {Number(sale.negotiatedOff) > 0 && (
+                  <div className="flex justify-between">
+                    <dt className="text-muted-500">Negotiated off</dt>
+                    <dd className="text-amber-700 tabular">−{money(sale.negotiatedOff)}</dd>
+                  </div>
+                )}
                 {Number(sale.discount) > 0 && (
                   <div className="flex justify-between">
                     <dt className="text-muted-500">Discount</dt>
@@ -122,6 +215,8 @@ export default function SalesPage() {
   const [page, setPage] = useState(1);
   const [voidTarget, setVoidTarget] = useState<Sale | null>(null);
   const [voidError, setVoidError] = useState<string | null>(null);
+  // Set only for the instant it takes to put the print dialog up.
+  const [printing, setPrinting] = useState<Sale | null>(null);
 
   const adminQuery = useQuery({
     queryKey: ['sales', from, to, status, page],
@@ -160,6 +255,20 @@ export default function SalesPage() {
   const takings = sales
     .filter((s) => s.status === 'COMPLETED')
     .reduce((sum, s) => sum + Number(s.total), 0);
+
+  // Only fetched once haggling is actually in use — a fixed-price shop never
+  // sees the panel and never pays for the query.
+  const negotiationOn = useNegotiationEnabled();
+  const reportQuery = useQuery({
+    queryKey: ['negotiations', from, to],
+    queryFn: async () =>
+      (
+        await api.get<NegotiationReport>('/sales/negotiations', {
+          params: { from: from || undefined, to: to || undefined },
+        })
+      ).data,
+    enabled: isAdmin && negotiationOn,
+  });
 
   return (
     <div className="flex flex-col gap-5">
@@ -234,6 +343,12 @@ export default function SalesPage() {
         </div>
       )}
 
+      <ReceiptPrinter sale={printing} onDone={() => setPrinting(null)} />
+
+      {/* Sits above the list, so it is read on the way to the sales rather
+          than only when somebody goes looking for it. */}
+      {isAdmin && negotiationOn && reportQuery.data && <NegotiationPanel report={reportQuery.data} />}
+
       {isLoading ? (
         <div className="flex flex-col gap-2">
           {Array.from({ length: 6 }).map((_, i) => (
@@ -267,6 +382,7 @@ export default function SalesPage() {
                 key={sale.id}
                 sale={sale}
                 canVoid={isAdmin}
+                onPrint={setPrinting}
                 onVoid={(s) => {
                   setVoidError(null);
                   setVoidTarget(s);
@@ -318,7 +434,8 @@ export default function SalesPage() {
             <ul className="mt-1.5 flex flex-col gap-1">
               {voidTarget.items.map((item) => (
                 <li key={item.id} className="text-sm text-body">
-                  <span className="font-bold">{item.quantity}×</span> {item.part?.name ?? 'Item'}
+                  <span className="font-bold">{lineQuantityLabel(item.quantity, item.part?.unit)}</span>{' '}
+                  {item.part?.name ?? 'Item'}
                 </li>
               ))}
             </ul>

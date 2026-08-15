@@ -28,12 +28,21 @@ router.use(authenticate);
 // Any signed-in user can read this — a cashier printing a receipt needs the
 // shop name and phone number too, not just the owner.
 router.get('/', async (_req, res) => {
-  res.json(await getOrCreateSettings());
+  const settings = await getOrCreateSettings();
+  // Counted so the Settings page can say exactly what switching the fabric
+  // module off would hide, instead of warning about it in the abstract.
+  const fabricProductCount = await prisma.part.count({ where: { active: true, fabric: { isNot: null } } });
+  res.json({ ...settings, fabricProductCount });
 });
 
 const updateSchema = z.object({
   name: z.string().min(1),
   phone: z.string().optional(),
+  fabricEnabled: z.boolean().optional(),
+  negotiationEnabled: z.boolean().optional(),
+  // Capped at 90: a limit that allows almost the whole price off is not a
+  // limit, and 100 would let anything be given away free.
+  maxNegotiationPercent: z.number().min(0).max(90).optional(),
 });
 
 router.patch('/', requireRole(Role.ADMIN), async (req, res) => {
@@ -43,7 +52,20 @@ router.patch('/', requireRole(Role.ADMIN), async (req, res) => {
   const before = await getOrCreateSettings();
   const settings = await prisma.shopSettings.update({
     where: { id: 1 },
-    data: { name: parsed.data.name, phone: parsed.data.phone || null },
+    data: {
+      name: parsed.data.name,
+      phone: parsed.data.phone || null,
+      // Switching the module off never deletes anything: the fabric products,
+      // their bundles and their history all stay exactly where they are, and
+      // simply stop appearing until it is switched back on.
+      ...(parsed.data.fabricEnabled === undefined ? {} : { fabricEnabled: parsed.data.fabricEnabled }),
+      ...(parsed.data.negotiationEnabled === undefined
+        ? {}
+        : { negotiationEnabled: parsed.data.negotiationEnabled }),
+      ...(parsed.data.maxNegotiationPercent === undefined
+        ? {}
+        : { maxNegotiationPercent: parsed.data.maxNegotiationPercent }),
+    },
   });
 
   await writeAudit({ user: req.user!, action: 'SETTINGS_UPDATE', entityType: 'System', before, after: settings });

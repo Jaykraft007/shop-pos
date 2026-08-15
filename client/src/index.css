@@ -147,6 +147,12 @@ input[type="number"] {
   margin: 0;
 }
 
+/* The slip printed from the till lives in a portal on <body>, out of the way
+   of the app's layout. It never shows on screen — only on paper. */
+.receipt-print-portal {
+  display: none;
+}
+
 @media print {
   html,
   body {
@@ -155,6 +161,17 @@ input[type="number"] {
 
   .no-print {
     display: none !important;
+  }
+
+  /* Printing in place: hide the running app, show only the slip. The class is
+     put on <body> for the duration of the print dialog, so the same rules do
+     nothing on the standalone receipt page, which has no app to hide. */
+  body.is-printing #root {
+    display: none !important;
+  }
+
+  body.is-printing .receipt-print-portal {
+    display: block !important;
   }
 
   .print-sheet {

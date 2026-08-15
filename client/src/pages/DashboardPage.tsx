@@ -2,8 +2,10 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Boxes, HandCoins, PackageCheck, Receipt, TrendingUp, Wallet } from 'lucide-react';
 import { api } from '../lib/api';
-import { money, moneyShort } from '../lib/format';
+import { money, moneyShort, qty } from '../lib/format';
 import { Badge, Card, CardHeader, EmptyState, Skeleton, cx } from '../components/ui';
+import { FabricDashboardCard } from '../modules/fabric/FabricPage';
+import { useFabricEnabled } from '../modules/fabric/useFabric';
 import type { DashboardSummary } from '../types';
 
 function StatCard({
@@ -56,6 +58,8 @@ export default function DashboardPage() {
     queryFn: async () => (await api.get<DashboardSummary>('/dashboard/summary')).data,
     refetchInterval: 60_000,
   });
+  // Runs before the early returns below — hook order has to stay stable.
+  const fabricEnabled = useFabricEnabled();
 
   if (isLoading) {
     return (
@@ -145,6 +149,10 @@ export default function DashboardPage() {
         </Link>
       )}
 
+      {/* Renders nothing at all unless a shop sells cloth and some of it needs
+          a decision today. */}
+      {fabricEnabled && <FabricDashboardCard />}
+
       <Card>
         <CardHeader
           title="Needs restocking"
@@ -189,7 +197,7 @@ export default function DashboardPage() {
                   </div>
 
                   <div className="w-28 shrink-0 text-right">
-                    <Badge tone={out ? 'red' : 'amber'}>{out ? 'Out of stock' : `${product.quantity} left`}</Badge>
+                    <Badge tone={out ? 'red' : 'amber'}>{out ? 'Out of stock' : `${qty(product.quantity)} left`}</Badge>
                   </div>
                 </li>
               );

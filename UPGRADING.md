@@ -117,6 +117,40 @@ For reassurance, when moving to the customer-credit version:
 - The change is **not reversible** without the backup from step 1. That's
   what step 1 is for.
 
+When moving to the fabric version:
+
+- **Quantities can now hold halves and quarters**, so cloth can be sold by
+  the yard. Existing quantities are unchanged — a product holding 28 still
+  holds exactly 28, and every past sale keeps the exact quantity it was rung
+  up with. Nothing is recalculated.
+- **The fabric module is off.** Three new tables are added and left empty.
+  Until an owner switches the module on in Settings, the app looks and behaves
+  exactly as it did before — same screens, same buttons, same receipts.
+- **Every existing product is marked as sold in whole units**, which is what
+  it has always been. Nothing becomes sellable in halves by accident.
+- As above, the change is **not reversible** without the backup from step 1.
+
+If the shop does not sell cloth, there is nothing to do after upgrading. If it
+does, see **Selling Fabric** in [README.md](README.md).
+
+When moving to the version that lets staff agree prices:
+
+- **Every past sale is treated as having been sold at its asking price**,
+  which is what happened — so no old receipt starts claiming a discount that
+  was never given, and no past figure changes.
+- **Agreeing prices is off.** Until an owner turns it on in Settings, the till
+  behaves exactly as it did before.
+- Discounts off the whole bill work as they always have and are untouched.
+
+When moving to the version with tailor prices:
+
+- **No product has a tailor price and no customer is a tailor**, so every
+  price stays exactly as it was until you set one.
+- **Every past sale is marked as sold at ordinary prices**, which is what
+  happened.
+- Only an owner can mark a customer as a tailor. If a cashier's screen sends
+  that flag, it is ignored rather than refused, so nothing at the till breaks.
+
 ---
 
 ## Troubleshooting

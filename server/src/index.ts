@@ -10,6 +10,7 @@ import customerRoutes from './routes/customers';
 import dashboardRoutes from './routes/dashboard';
 import backupRoutes from './routes/backups';
 import settingsRoutes from './routes/settings';
+import fabricRoutes from './modules/fabric/routes';
 import { startBackupScheduler } from './backupScheduler';
 
 const app = express();
@@ -27,6 +28,9 @@ app.use('/api/customers', customerRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/backups', backupRoutes);
 app.use('/api/settings', settingsRoutes);
+// Optional module. Every route behind here reports 404 until a shop owner
+// turns fabric selling on in Settings.
+app.use('/api/fabric', fabricRoutes);
 
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error(err);

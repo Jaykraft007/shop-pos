@@ -14,6 +14,7 @@ import AuditPage from './pages/AuditPage';
 import BackupsPage from './pages/BackupsPage';
 import SettingsPage from './pages/SettingsPage';
 import ReceiptPrintPage from './pages/ReceiptPrintPage';
+import FabricPage from './modules/fabric/FabricPage';
 
 function HomeRedirect() {
   const { user } = useAuth();
@@ -55,6 +56,10 @@ function App() {
             </ProtectedRoute>
           }
         />
+        {/* Open to sales staff too — a cashier is the one holding the empty
+            roll, so they can close a bundle. Receiving stock stays admin-only
+            inside the page. The API 404s here entirely when the module is off. */}
+        <Route path="/fabric" element={<FabricPage />} />
         {/* Open to sales staff too — they can take a debt payment at the
             till. Editing and deleting stay admin-only inside the page. */}
         <Route path="/customers" element={<CustomersPage />} />

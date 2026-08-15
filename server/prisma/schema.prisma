@@ -65,7 +65,16 @@ model Part {
   category      Category? @relation(fields: [categoryId], references: [id])
   costPrice     Decimal  @db.Decimal(12, 2)
   sellPrice     Decimal  @db.Decimal(12, 2)
-  quantity      Int      @default(0)
+  // What a tailor pays. Null means this product has no separate trade price,
+  // so a tailor simply pays the ordinary one.
+  tailorPrice   Decimal? @db.Decimal(12, 2)
+  // Decimal, not Int, so a shop can sell 1.5 yards of cloth. Every ordinary
+  // product still holds a whole number and behaves exactly as it always did.
+  quantity      Decimal  @default(0) @db.Decimal(14, 3)
+  // The smallest amount that can be sold: 1 for anything counted in pieces,
+  // 0.5 or 0.25 for anything cut off a roll. Deliberately not fabric-specific
+  // — it is what lets any product be sold in fractions.
+  saleStep      Decimal  @default(1) @db.Decimal(6, 3)
   reorderLevel  Int      @default(5)
   unit          String   @default("pcs")
   active        Boolean  @default(true)
@@ -74,6 +83,9 @@ model Part {
 
   saleItems      SaleItem[]
   stockMovements StockMovement[]
+  // Both absent for an ordinary product — the fabric module adds them.
+  fabric         FabricDetail?
+  fabricBundles  FabricBundle[]
 
   @@map("parts")
   @@index([name])
@@ -84,7 +96,7 @@ model StockMovement {
   partId         String
   part           Part         @relation(fields: [partId], references: [id])
   type           MovementType
-  quantityChange Int
+  quantityChange Decimal      @db.Decimal(14, 3)
   note           String?
   // userName is a snapshot taken when the movement is recorded, so the
   // record still says who did it after that staff account is deleted.
@@ -102,6 +114,10 @@ model Customer {
   name      String
   phone     String?
   note      String?
+  // Tailors buy at their own price. Only an owner may set this: a standing
+  // discount handed out by whoever is at the till is a standing discount
+  // nobody ever reviews.
+  isTailor  Boolean  @default(false)
   createdAt DateTime @default(now())
 
   sales    Sale[]
@@ -150,6 +166,14 @@ model Sale {
   paymentMethod PaymentMethod @default(CASH)
   amountPaid    Decimal       @default(0) @db.Decimal(12, 2)
   status        SaleStatus    @default(COMPLETED)
+  // Total knocked off by haggling on individual items — the sum of every
+  // line's (list − agreed) × quantity. Kept here as well as on the lines so
+  // "who is giving away how much" is one query, not a join over every sale.
+  negotiatedOff Decimal       @default(0) @db.Decimal(12, 2)
+  // A snapshot, like cashierName: this sale was rung up at trade prices. Kept
+  // on the sale so it still reads correctly if that customer stops being a
+  // tailor, or stops being a customer at all.
+  pricedAsTailor Boolean      @default(false)
   createdAt     DateTime      @default(now())
 
   items SaleItem[]
@@ -166,9 +190,17 @@ model SaleItem {
   sale      Sale    @relation(fields: [saleId], references: [id])
   partId    String
   part      Part    @relation(fields: [partId], references: [id])
-  quantity  Int
+  quantity  Decimal @db.Decimal(14, 3)
+  // What the shop was asking at that moment, kept whether or not anyone
+  // haggled. listPrice > unitPrice is the whole record of a negotiation, and
+  // being on the line means it can never be argued about afterwards.
+  listPrice Decimal @db.Decimal(12, 2)
+  // What was actually charged.
   unitPrice Decimal @db.Decimal(12, 2)
   lineTotal Decimal @db.Decimal(12, 2)
+
+  // Which bundles this cloth was cut from. Empty for an ordinary product.
+  fabricCuts FabricCut[]
 
   @@map("sale_items")
   @@index([saleId])
@@ -197,7 +229,146 @@ model ShopSettings {
   id        Int      @id @default(1)
   name      String   @default("My Shop")
   phone     String?
+  // The fabric module's on/off switch. Off for every shop that doesn't sell
+  // cloth, which is why it defaults to false — an existing shop upgrades and
+  // sees nothing new until an owner deliberately turns this on.
+  fabricEnabled Boolean @default(false)
+  // Haggling. Off by default; a shop with fixed prices never meets it.
+  negotiationEnabled Boolean @default(false)
+  // How far below the asking price a cashier may go. The owner is not bound
+  // by it — it is their money — and nobody may go below what the item cost,
+  // which needs no setting because the cost price is already on record.
+  maxNegotiationPercent Decimal @default(10) @db.Decimal(5, 2)
   updatedAt DateTime @updatedAt
 
   @@map("shop_settings")
+}
+
+// ---------------------------------------------------------------------------
+// Fabric module. Everything below is inert until ShopSettings.fabricEnabled is
+// turned on, and nothing above depends on it beyond the optional relations.
+// ---------------------------------------------------------------------------
+
+enum FabricBundleStatus {
+  // Untouched, still as it arrived from the supplier.
+  SEALED
+  // Been cut into, cloth still on it.
+  OPEN
+  // Cloth gone. actualUnits records what it really held.
+  FINISHED
+}
+
+// One cloth, as the shop thinks of it: "Ankara Hollandais 402". It holds the
+// setup every colour of that cloth shares — what it is measured in, how big a
+// bundle is, how finely it is cut.
+//
+// It deliberately owns no stock. Stock lives on the colour, because that is
+// what actually runs out: a shop can be out of red and still have blue.
+model FabricDesign {
+  id   String @id @default(uuid())
+  name String
+
+  // Copied onto every colour's Part so the till, receipts and stock ledger
+  // never have to know designs exist.
+  unit     String  @default("yards")
+  saleStep Decimal @default(0.5) @db.Decimal(6, 3)
+  // The cloth's trade price, pushed down to every colour of it. Null when the
+  // shop charges tailors the same as everyone else.
+  tailorPrice Decimal? @db.Decimal(12, 2)
+
+  // What one bundle is expected to hold, in `unit`. Bundles are never exact,
+  // so the range is what alerting leans on; nominal is the number used for
+  // counting until a bundle proves otherwise.
+  nominalPerBundle Decimal @db.Decimal(10, 3)
+  expectedMin      Decimal @db.Decimal(10, 3)
+  expectedMax      Decimal @db.Decimal(10, 3)
+  // Warn once this many unopened bundles or fewer are left, per colour.
+  lowBundleLevel   Int     @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  colours FabricDetail[]
+
+  @@map("fabric_designs")
+  @@index([name])
+}
+
+// One colour of one cloth. The presence of this row is what makes a product
+// "a fabric" — an ordinary product simply has none.
+model FabricDetail {
+  partId String @id
+  part   Part   @relation(fields: [partId], references: [id], onDelete: Cascade)
+
+  designId String
+  design   FabricDesign @relation(fields: [designId], references: [id], onDelete: Cascade)
+
+  colorName String
+  // A hex value, or the literal "multi" for prints that are many colours at
+  // once — which most Ankara is. The swatch renders a gradient for "multi".
+  colorHex  String
+
+  @@map("fabric_details")
+  @@unique([designId, colorName])
+  @@index([designId])
+}
+
+// One row per physical bundle in the shop.
+model FabricBundle {
+  id     String             @id @default(uuid())
+  partId String
+  part   Part               @relation(fields: [partId], references: [id], onDelete: Cascade)
+  // Running number within the product, so staff can say "bundle 14".
+  code   Int
+  status FabricBundleStatus @default(SEALED)
+
+  // Snapshot of what this particular bundle was expected to hold when it was
+  // received. Kept per bundle so changing the product's settings later never
+  // rewrites the history of bundles already counted.
+  nominalUnits Decimal  @db.Decimal(10, 3)
+  expectedMin  Decimal  @db.Decimal(10, 3)
+  expectedMax  Decimal  @db.Decimal(10, 3)
+  // What we still believe is on it. Counts down as cloth is cut.
+  remaining    Decimal  @db.Decimal(14, 3)
+  // What has actually come off it — sold or written off as damage. Once the
+  // bundle is FINISHED this stops moving and becomes the bundle's true yield,
+  // which is how a shop learns that its "30 yard" bundles really run 28.7.
+  //
+  // remaining and dispensed are independent, not two halves of one number:
+  // declaring a bundle finished early clears remaining without adding to
+  // dispensed, because those yards never existed.
+  dispensed    Decimal  @default(0) @db.Decimal(14, 3)
+  costPerUnit  Decimal? @db.Decimal(12, 2)
+  supplier     String?
+  note         String?
+  // True for the placeholder bundle created to hold whatever stock a product
+  // already had when it became a fabric. It was never a real bundle, so it is
+  // kept out of the yield average — otherwise a half-used shelf would drag
+  // down the shop's picture of what a full bundle actually holds.
+  openingStock Boolean  @default(false)
+
+  receivedAt DateTime  @default(now())
+  finishedAt DateTime?
+
+  cuts FabricCut[]
+
+  @@map("fabric_bundles")
+  @@unique([partId, code])
+  @@index([partId, status])
+}
+
+// One cut of cloth off one bundle. A single sale line can span two bundles —
+// finishing one roll and starting the next — which is exactly why this is a
+// separate table rather than a column on sale_items.
+model FabricCut {
+  id         String       @id @default(uuid())
+  saleItemId String
+  saleItem   SaleItem     @relation(fields: [saleItemId], references: [id], onDelete: Cascade)
+  bundleId   String
+  bundle     FabricBundle @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+  quantity   Decimal      @db.Decimal(14, 3)
+
+  @@map("fabric_cuts")
+  @@index([saleItemId])
+  @@index([bundleId])
 }

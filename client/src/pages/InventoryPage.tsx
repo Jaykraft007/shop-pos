@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Boxes, Pencil, Plus, RefreshCw, Search, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Boxes, Pencil, Plus, RefreshCw, Scissors, Search, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { api, apiErrorMessage } from '../lib/api';
-import { money } from '../lib/format';
+import { money, qty } from '../lib/format';
 import { generateSku } from '../lib/sku';
 import { useAuth } from '../context/AuthContext';
+import { ColorSwatch } from '../modules/fabric/colors';
+import { useFabricEnabled } from '../modules/fabric/useFabric';
 import {
   Alert,
   Badge,
@@ -29,6 +32,7 @@ interface ProductForm {
   categoryName: string;
   costPrice: string;
   sellPrice: string;
+  tailorPrice: string;
   quantity: string;
   reorderLevel: string;
   unit: string;
@@ -44,6 +48,7 @@ const emptyForm: ProductForm = {
   categoryName: '',
   costPrice: '',
   sellPrice: '',
+  tailorPrice: '',
   quantity: '0',
   reorderLevel: '5',
   unit: 'pcs',
@@ -61,6 +66,8 @@ export default function InventoryPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'ADMIN';
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const fabricEnabled = useFabricEnabled();
 
   const [search, setSearch] = useState('');
   const [lowStockOnly, setLowStockOnly] = useState(false);
@@ -112,15 +119,25 @@ export default function InventoryPage() {
           </p>
         </div>
         {isAdmin && (
-          <Button
-            onClick={() => {
-              setEditing(null);
-              setFormOpen(true);
-            }}
-          >
-            <Plus size={16} strokeWidth={2.5} />
-            Add product
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Cloth is added on its own page, where the form asks about
+                bundles and colours instead of a single opening quantity. */}
+            {fabricEnabled && (
+              <Button variant="secondary" onClick={() => navigate('/fabric')}>
+                <Scissors size={16} />
+                Add fabric
+              </Button>
+            )}
+            <Button
+              onClick={() => {
+                setEditing(null);
+                setFormOpen(true);
+              }}
+            >
+              <Plus size={16} strokeWidth={2.5} />
+              Add product
+            </Button>
+          </div>
         )}
       </div>
 
@@ -187,8 +204,15 @@ export default function InventoryPage() {
               return (
                 <tr key={product.id} className="transition-colors hover:bg-paper/60">
                   <Td>
-                    <p className="font-bold text-body">{product.name}</p>
-                    <p className="font-mono text-[11px] text-muted-400">{product.sku}</p>
+                    <div className="flex items-center gap-2">
+                      {product.fabric && (
+                        <ColorSwatch hex={product.fabric.colorHex} title={product.fabric.colorName} />
+                      )}
+                      <div className="min-w-0">
+                        <p className="font-bold text-body">{product.name}</p>
+                        <p className="font-mono text-[11px] text-muted-400">{product.sku}</p>
+                      </div>
+                    </div>
                   </Td>
                   <Td className="text-muted-500">{product.category?.name ?? '—'}</Td>
                   {isAdmin && (
@@ -198,22 +222,37 @@ export default function InventoryPage() {
                   )}
                   <Td className="text-right font-bold tabular">{money(product.sellPrice)}</Td>
                   <Td className="text-right tabular">
-                    <span className="font-bold">{product.quantity}</span>
+                    <span className="font-bold">{qty(product.quantity)}</span>
                     <span className="text-muted-400"> {product.unit}</span>
                   </Td>
                   <Td>
-                    <Badge tone={status.tone}>{status.label}</Badge>
+                    <div className="flex items-center gap-1.5">
+                      <Badge tone={status.tone}>{status.label}</Badge>
+                      {product.fabric && <Badge tone="neutral">Fabric</Badge>}
+                    </div>
                   </Td>
                   {isAdmin && (
                     <Td>
                       <div className="flex items-center justify-end gap-1">
-                        <button
-                          onClick={() => setStockTarget(product)}
-                          title="Adjust stock"
-                          className="rounded-md p-2 text-muted-500 transition-colors hover:bg-line-100 hover:text-body"
-                        >
-                          <RefreshCw size={15} />
-                        </button>
+                        {/* A fabric's stock lives on its bundles, so it is
+                            corrected there and not by editing the total. */}
+                        {product.fabric ? (
+                          <Link
+                            to="/fabric"
+                            title="Manage bundles"
+                            className="rounded-md p-2 text-muted-500 transition-colors hover:bg-line-100 hover:text-body"
+                          >
+                            <Scissors size={15} />
+                          </Link>
+                        ) : (
+                          <button
+                            onClick={() => setStockTarget(product)}
+                            title="Adjust stock"
+                            className="rounded-md p-2 text-muted-500 transition-colors hover:bg-line-100 hover:text-body"
+                          >
+                            <RefreshCw size={15} />
+                          </button>
+                        )}
                         <button
                           onClick={() => {
                             setEditing(product);
@@ -273,6 +312,7 @@ function ProductFormModal({ editing, onClose }: { editing: Product | null; onClo
           categoryName: editing.category?.name ?? '',
           costPrice: editing.costPrice ?? '',
           sellPrice: editing.sellPrice,
+          tailorPrice: editing.tailorPrice ?? '',
           quantity: String(editing.quantity),
           reorderLevel: String(editing.reorderLevel ?? 5),
           unit: editing.unit,
@@ -287,27 +327,31 @@ function ProductFormModal({ editing, onClose }: { editing: Product | null; onClo
     mutationFn: async () => {
       const costPrice = Number(form.costPrice);
       const sellPrice = Number(form.sellPrice);
+      // Blank means "no trade price", which is not the same as zero.
+      const tailorPrice = form.tailorPrice.trim() === '' ? null : Number(form.tailorPrice);
       if (editing) {
         return (
-          await api.patch(`/parts/${editing.id}`, {
+          await api.patch<Product>(`/parts/${editing.id}`, {
             name: form.name,
             description: form.description || undefined,
             categoryName: form.categoryName || undefined,
             costPrice: Number.isNaN(costPrice) ? undefined : costPrice,
             sellPrice,
+            tailorPrice,
             reorderLevel: Number(form.reorderLevel) || 0,
             unit: form.unit || 'pcs',
           })
         ).data;
       }
       return (
-        await api.post('/parts', {
+        await api.post<Product>('/parts', {
           sku: form.sku,
           name: form.name,
           description: form.description || undefined,
           categoryName: form.categoryName || undefined,
           costPrice: Number.isNaN(costPrice) ? 0 : costPrice,
           sellPrice,
+          tailorPrice,
           quantity: Number(form.quantity) || 0,
           reorderLevel: Number(form.reorderLevel) || 5,
           unit: form.unit || 'pcs',
@@ -317,6 +361,7 @@ function ProductFormModal({ editing, onClose }: { editing: Product | null; onClo
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['products'] });
       queryClient.invalidateQueries({ queryKey: ['pos-products'] });
+      queryClient.invalidateQueries({ queryKey: ['fabric-stock'] });
       onClose();
     },
     onError: (err) => setError(apiErrorMessage(err, 'Could not save product')),
@@ -338,6 +383,9 @@ function ProductFormModal({ editing, onClose }: { editing: Product | null; onClo
     const sellPrice = Number(form.sellPrice);
     if (!form.sellPrice || Number.isNaN(sellPrice) || sellPrice < 0) {
       return setError('Enter a valid selling price.');
+    }
+    if (form.tailorPrice.trim() !== '' && Number(form.tailorPrice) > sellPrice) {
+      return setError('The tailor price cannot be more than the selling price.');
     }
     saveMutation.mutate();
   }
@@ -427,6 +475,20 @@ function ProductFormModal({ editing, onClose }: { editing: Product | null; onClo
           placeholder="0.00"
         />
 
+        {/* Only used for customers marked as tailors. Left blank — which is
+            the default — they simply pay the ordinary price, so a shop with no
+            trade customers can ignore this field entirely. */}
+        <Field
+          label="Tailor price (₦)"
+          type="number"
+          step="0.01"
+          className="col-span-2 sm:col-span-1"
+          value={form.tailorPrice}
+          onChange={(e) => setForm({ ...form, tailorPrice: e.target.value })}
+          placeholder="Same as selling price"
+          hint="What tailors pay. Leave blank if there is no separate price."
+        />
+
         {!editing && (
           <Field
             label="Opening stock"
@@ -513,7 +575,9 @@ function StockModal({ product, onClose }: { product: Product; onClose: () => voi
             onClick={() => {
               setError(null);
               if (!magnitude) return setError('Enter how many units to move.');
-              if (resulting < 0) return setError(`Only ${product.quantity} in stock — you can't remove ${magnitude}.`);
+              if (resulting < 0) {
+                return setError(`Only ${qty(product.quantity)} in stock — you can't remove ${qty(magnitude)}.`);
+              }
               stockMutation.mutate();
             }}
             disabled={stockMutation.isPending}
@@ -568,12 +632,14 @@ function StockModal({ product, onClose }: { product: Product; onClose: () => voi
 
         <div className="flex items-center justify-between rounded-md bg-paper px-3.5 py-2.5 text-sm">
           <span className="text-muted-500">
-            Now <span className="font-bold text-body tabular">{product.quantity}</span>
+            Now <span className="font-bold text-body tabular">{qty(product.quantity)}</span>
           </span>
           <span className="text-muted-400">→</span>
           <span className="text-muted-500">
             After{' '}
-            <span className={cx('font-bold tabular', resulting < 0 ? 'text-red-600' : 'text-body')}>{resulting}</span>{' '}
+            <span className={cx('font-bold tabular', resulting < 0 ? 'text-red-600' : 'text-body')}>
+              {qty(resulting)}
+            </span>{' '}
             {product.unit}
           </span>
         </div>

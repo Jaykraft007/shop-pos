@@ -16,8 +16,14 @@ router.get('/summary', async (_req, res) => {
       where: { status: SaleStatus.COMPLETED, createdAt: { gte: startOfDay } },
     }),
     prisma.sale.count({ where: { status: SaleStatus.COMPLETED, createdAt: { gte: startOfDay } } }),
-    prisma.$queryRaw<{ id: string; name: string; sku: string; quantity: number; reorderLevel: number }[]>`
-      SELECT id, name, sku, quantity, "reorderLevel" FROM parts WHERE active = true AND quantity <= "reorderLevel" ORDER BY quantity ASC LIMIT 20
+    // quantity is cast because Postgres hands numeric columns back as strings.
+    // Without the cast the browser would be doing arithmetic on "28".
+    prisma.$queryRaw<{ id: string; name: string; sku: string; quantity: number; reorderLevel: number; unit: string }[]>`
+      SELECT id, name, sku, quantity::float8 AS quantity, "reorderLevel", unit
+        FROM parts
+       WHERE active = true AND quantity <= "reorderLevel"
+       ORDER BY quantity ASC
+       LIMIT 20
     `,
     prisma.part.count({ where: { active: true } }),
     prisma.$queryRaw<{ value: string }[]>`

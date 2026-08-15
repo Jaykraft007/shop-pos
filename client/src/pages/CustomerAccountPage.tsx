@@ -7,6 +7,7 @@ import {
   HandCoins,
   Pencil,
   Receipt,
+  Scissors,
   ShoppingBag,
   Trash2,
   UsersRound,
@@ -59,6 +60,15 @@ export default function CustomerAccountPage() {
     enabled: !!customerId,
   });
 
+  const tailorMutation = useMutation({
+    mutationFn: async (isTailor: boolean) =>
+      (await api.patch(`/customers/${customerId}/tailor`, { isTailor })).data,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['customer-account', customerId] });
+      queryClient.invalidateQueries({ queryKey: ['customers'] });
+    },
+  });
+
   if (accountQuery.isLoading) {
     return (
       <div className="flex flex-col gap-5">
@@ -101,7 +111,10 @@ export default function CustomerAccountPage() {
             <ArrowLeft size={15} />
             All customers
           </Link>
-          <h2 className="mt-2 truncate text-2xl font-extrabold tracking-tight text-body">{account.name}</h2>
+          <span className="mt-2 flex items-center gap-2">
+            <h2 className="truncate text-2xl font-extrabold tracking-tight text-body">{account.name}</h2>
+            {account.isTailor && <Badge tone="jade">Tailor</Badge>}
+          </span>
           <p className="mt-0.5 text-sm text-muted-500">
             {account.phone ? <span className="font-mono">{account.phone}</span> : 'No phone number'}
             <span className="mx-2 text-muted-300">·</span>
@@ -118,6 +131,16 @@ export default function CustomerAccountPage() {
               Record payment
             </Button>
           )}
+          {/* Same reasoning: a tailor should not be turned away because the
+              owner is out. Each change is its own entry in Activity. */}
+          <Button
+            variant="secondary"
+            onClick={() => tailorMutation.mutate(!account.isTailor)}
+            disabled={tailorMutation.isPending}
+          >
+            <Scissors size={15} />
+            {account.isTailor ? 'Not a tailor' : 'Mark as tailor'}
+          </Button>
           {isAdmin && (
             <>
               <Button variant="secondary" onClick={() => setEditOpen(true)}>

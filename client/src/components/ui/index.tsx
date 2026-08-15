@@ -162,14 +162,22 @@ export function Modal({
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink-950/45 p-4 backdrop-blur-[2px] sm:items-center">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/45 p-4 backdrop-blur-[2px]">
+      {/* Capped to the viewport and laid out as a column, so a long form
+          scrolls inside itself. Centring an over-tall dialog on a scrolling
+          overlay instead would push its top above the scroll origin, putting
+          that part permanently out of reach. dvh so a phone's address bar
+          sliding away doesn't leave the footer hanging off the bottom. */}
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={cx('w-full rounded-xl border border-line-200 bg-surface shadow-lift', width)}
+        className={cx(
+          'flex max-h-[calc(100dvh-2rem)] w-full flex-col rounded-xl border border-line-200 bg-surface shadow-lift',
+          width,
+        )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-line-100 px-6 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line-100 px-6 py-4">
           <div>
             <h2 className="text-base font-bold text-body">{title}</h2>
             {description && <p className="mt-0.5 text-sm text-muted-500">{description}</p>}
@@ -182,8 +190,16 @@ export function Modal({
             <X size={18} />
           </button>
         </div>
-        <div className="px-6 py-5">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-line-100 px-6 py-4">{footer}</div>}
+
+        {/* min-h-0 is what actually lets this shrink inside the flex column —
+            without it the body keeps its full height and overflows anyway. */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
+
+        {/* Stays put at the bottom: the primary action must never be the thing
+            you have to scroll to find. */}
+        {footer && (
+          <div className="flex shrink-0 justify-end gap-2 border-t border-line-100 px-6 py-4">{footer}</div>
+        )}
       </div>
     </div>
   );

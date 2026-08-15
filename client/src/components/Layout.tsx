@@ -10,12 +10,14 @@ import {
   type LucideIcon,
   Receipt,
   ScanBarcode,
+  Scissors,
   Settings,
   Users,
   UsersRound,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useShopTitle } from '../lib/useShopName';
+import { useFabricEnabled } from '../modules/fabric/useFabric';
 import { cx } from './ui';
 import type { Role } from '../types';
 
@@ -24,11 +26,14 @@ interface NavItem {
   label: string;
   icon: LucideIcon;
   roles?: Role[];
+  /** Belongs to an optional module and only appears once it is switched on. */
+  module?: 'fabric';
 }
 
 const primaryNav: NavItem[] = [
   { to: '/pos', label: 'Checkout', icon: ScanBarcode },
   { to: '/inventory', label: 'Products', icon: Archive },
+  { to: '/fabric', label: 'Fabric', icon: Scissors, module: 'fabric' },
   { to: '/sales', label: 'Sales', icon: Receipt },
   { to: '/dashboard', label: 'Dashboard', icon: LayoutGrid, roles: ['ADMIN'] },
 ];
@@ -43,8 +48,20 @@ const manageNav: NavItem[] = [
   { to: '/settings', label: 'Settings', icon: Settings, roles: ['ADMIN'] },
 ];
 
-function NavSection({ items, role, label }: { items: NavItem[]; role: Role; label?: string }) {
-  const visible = items.filter((item) => !item.roles || item.roles.includes(role));
+function NavSection({
+  items,
+  role,
+  label,
+  fabricEnabled,
+}: {
+  items: NavItem[];
+  role: Role;
+  label?: string;
+  fabricEnabled: boolean;
+}) {
+  const visible = items.filter(
+    (item) => (!item.roles || item.roles.includes(role)) && (item.module !== 'fabric' || fabricEnabled),
+  );
   if (visible.length === 0) return null;
 
   return (
@@ -151,9 +168,10 @@ function UserMenu() {
 export default function Layout() {
   const { user } = useAuth();
   const location = useLocation();
-  // Both hooks run before the early return below — order has to stay stable.
+  // All three hooks run before the early return below — order has to stay stable.
   const current = [...primaryNav, ...manageNav].find((item) => location.pathname.startsWith(item.to));
   const shopName = useShopTitle(current?.label);
+  const fabricEnabled = useFabricEnabled();
   if (!user) return null;
 
   return (
@@ -167,8 +185,8 @@ export default function Layout() {
         </div>
 
         <nav className="flex flex-1 flex-col gap-6 overflow-y-auto">
-          <NavSection items={primaryNav} role={user.role} />
-          <NavSection items={manageNav} role={user.role} label="Manage" />
+          <NavSection items={primaryNav} role={user.role} fabricEnabled={fabricEnabled} />
+          <NavSection items={manageNav} role={user.role} label="Manage" fabricEnabled={fabricEnabled} />
         </nav>
 
         <UserMenu />
@@ -177,7 +195,10 @@ export default function Layout() {
       {/* Mobile bar — a till is desktop-first, but the owner checks it on a phone. */}
       <div className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-1 overflow-x-auto border-t border-ink-800 bg-ink-900 px-2 py-1.5 md:hidden">
         {[...primaryNav, ...manageNav]
-          .filter((item) => !item.roles || item.roles.includes(user.role))
+          .filter(
+            (item) =>
+              (!item.roles || item.roles.includes(user.role)) && (item.module !== 'fabric' || fabricEnabled),
+          )
           .map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
