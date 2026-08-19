@@ -23,11 +23,9 @@ export default function ReceiptPrinter({ sale, onDone }: { sale: Sale | null; on
     if (!sale) return;
     let cancelled = false;
 
-    // Waiting on the fonts rather than guessing at a delay: they are already
-    // loaded on a running till, so this resolves on the spot — but a receipt
-    // printed in a fallback face would come out the wrong width.
     let finished = false;
     let fallback: number | undefined;
+    let printFrame: number | undefined;
 
     // Taking the slip away too early would print a blank page. Chromium blocks
     // inside print() until the dialog closes, but that is not guaranteed
@@ -42,9 +40,12 @@ export default function ReceiptPrinter({ sale, onDone }: { sale: Sale | null; on
       onDone();
     };
 
-    document.fonts.ready.then(() => {
+    // Printing uses a Windows system font. One frame lets the receipt portal
+    // finish DOM layout before Chromium sends its text to the printer driver.
+    printFrame = window.requestAnimationFrame(() => {
       if (cancelled) return;
       document.body.classList.add('is-printing');
+      document.body.getBoundingClientRect();
       window.addEventListener('afterprint', done);
       window.print();
       fallback = window.setTimeout(done, 1000);
@@ -52,6 +53,7 @@ export default function ReceiptPrinter({ sale, onDone }: { sale: Sale | null; on
 
     return () => {
       cancelled = true;
+      window.cancelAnimationFrame(printFrame);
       window.clearTimeout(fallback);
       window.removeEventListener('afterprint', done);
       document.body.classList.remove('is-printing');

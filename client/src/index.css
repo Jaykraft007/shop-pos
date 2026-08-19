@@ -143,8 +143,10 @@ input[type="number"] {
    @page must sit at the top level: Chromium won't apply it nested inside
    @media print, even though print is the only time it matters anyway. */
 @page {
-  size: 80mm auto;
-  margin: 0;
+  /* The XP-58 driver supplies the continuous 58mm roll height. Five
+     millimetres on each side leaves its exact 48mm/384-dot print area. */
+  size: auto;
+  margin: 0mm 5mm;
 }
 
 /* The slip printed from the till lives in a portal on <body>, out of the way
@@ -156,7 +158,12 @@ input[type="number"] {
 @media print {
   html,
   body {
+    width: 48mm !important;
+    min-width: 48mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
     background: #fff !important;
+    color: #000 !important;
   }
 
   .no-print {
@@ -174,13 +181,121 @@ input[type="number"] {
     display: block !important;
   }
 
-  .print-sheet {
-    box-shadow: none !important;
-    border: none !important;
-    width: 100% !important;
-    max-width: none !important;
+  .receipt-print-page,
+  .receipt-print-portal {
+    box-sizing: border-box !important;
+    width: 48mm !important;
+    max-width: 48mm !important;
+    min-height: 0 !important;
     margin: 0 !important;
-    padding: 4mm 4mm !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+
+  .print-sheet {
+    /* XP-58: 57.5mm paper, 48mm/384-dot print head. Using the physical
+       print-head width prevents Chromium or the Windows driver from scaling
+       an 80mm layout down to fit the roll. */
+    box-sizing: border-box !important;
+    width: 48mm !important;
+    max-width: 48mm !important;
+    margin: 0 !important;
+    padding: 2mm 0 3mm !important;
+    overflow: visible !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    color: #000 !important;
+    font-size: 12px !important;
+    font-family: Arial, "Arial Narrow", "Segoe UI", sans-serif !important;
+    font-weight: 600;
+    line-height: 1.35 !important;
+    font-variant-numeric: tabular-nums;
+    text-rendering: auto;
+    -webkit-font-smoothing: auto;
+    transform: none !important;
+    zoom: 1 !important;
+    filter: none !important;
+    opacity: 1 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Keep text as native system-font glyphs all the way to the Windows print
+     driver. No web-font substitution, opacity, shadows or colour screening. */
+  .print-sheet * {
+    color: #000 !important;
+    border-color: #000 !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    font-family: Arial, "Arial Narrow", "Segoe UI", sans-serif !important;
+    text-shadow: none !important;
+    box-shadow: none !important;
+    filter: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    -webkit-font-smoothing: auto;
+  }
+
+  .print-sheet .font-medium,
+  .print-sheet .font-semibold {
+    font-weight: 600 !important;
+  }
+
+  .print-sheet .font-bold,
+  .print-sheet .font-extrabold {
+    font-weight: 700 !important;
+  }
+
+  .print-sheet .receipt-small {
+    font-size: 11.5px !important;
+    line-height: 1.35 !important;
+  }
+
+  .print-sheet .text-muted-400,
+  .print-sheet .text-muted-500,
+  .print-sheet .text-muted-600 {
+    color: #000 !important;
+  }
+
+  .print-sheet .receipt-divider {
+    height: 0 !important;
+    border-top: 1px dashed #000 !important;
+    background: none !important;
+  }
+
+  .print-sheet .receipt-item + .receipt-item {
+    border-top-color: #000 !important;
+  }
+
+  .print-sheet .receipt-product-name {
+    overflow-wrap: anywhere;
+  }
+
+  .print-sheet .receipt-line-total {
+    padding-left: 1mm;
+    font-weight: 700 !important;
+  }
+
+  .print-sheet .receipt-total {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  .print-sheet .receipt-total-amount {
+    max-width: 100% !important;
+    font-size: 18px !important;
+    font-weight: 700 !important;
+    letter-spacing: -0.1px;
+  }
+
+  .print-sheet .receipt-total-amount[data-size="compact"] {
+    font-size: 16px !important;
+  }
+
+  .print-sheet .receipt-total-amount[data-size="small"] {
+    font-size: 14px !important;
   }
 }
 

@@ -8,7 +8,7 @@ import ReceiptSheet from '../components/ReceiptSheet';
 import type { Sale, ShopSettings } from '../types';
 
 /**
- * A standalone page — no nav, no chrome — sized for an 80mm thermal receipt
+ * A standalone page — no nav, no chrome — sized for a 58mm thermal receipt
  * roll (see the print rules in index.css).
  *
  * Not how the till prints any more: opening a tab meant loading the whole app
@@ -32,24 +32,23 @@ export default function ReceiptPrintPage() {
     staleTime: 5 * 60_000,
   });
 
-  // Go straight to the print dialog once the receipt, the shop's own name for
-  // it, and the fonts are all ready. Waiting on document.fonts rather than a
-  // guessed delay: printing early would ship either a blank header or a slip
-  // set in a fallback face at the wrong width.
+  // Print after the receipt and shop settings are ready. The print stylesheet
+  // uses a native Windows font, so one frame is enough to finish DOM layout.
   useEffect(() => {
     if (!saleQuery.data || settingsQuery.isLoading || hasAutoPrinted.current) return;
     hasAutoPrinted.current = true;
     let cancelled = false;
-    document.fonts.ready.then(() => {
+    const printFrame = window.requestAnimationFrame(() => {
       if (!cancelled) window.print();
     });
     return () => {
       cancelled = true;
+      window.cancelAnimationFrame(printFrame);
     };
   }, [saleQuery.data, settingsQuery.isLoading]);
 
   return (
-    <div className="min-h-screen bg-ink-950/[0.03] py-8">
+    <div className="receipt-print-page min-h-screen bg-ink-950/[0.03] py-8">
       <div className="no-print mx-auto mb-4 flex w-full max-w-[340px] items-center justify-between px-1">
         <button
           onClick={() => window.close()}
