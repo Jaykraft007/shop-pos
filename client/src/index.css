@@ -143,8 +143,9 @@ input[type="number"] {
    @page must sit at the top level: Chromium won't apply it nested inside
    @media print, even though print is the only time it matters anyway. */
 @page {
-  /* The XP-58 driver supplies the continuous 58mm roll height. Five
-     millimetres on each side leaves its exact 48mm/384-dot print area. */
+  /* Safe fallback until receiptPrint.ts replaces the roll height during the
+     beforeprint event. Five millimetres on each side leaves the XP-58's exact
+     48mm/384-dot print area. */
   size: auto;
   margin: 0mm 5mm;
 }

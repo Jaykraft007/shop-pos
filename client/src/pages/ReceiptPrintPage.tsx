@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Printer, X } from 'lucide-react';
 import { api } from '../lib/api';
+import { installReceiptPageSizing } from '../lib/receiptPrint';
 import { Skeleton } from '../components/ui';
 import ReceiptSheet from '../components/ReceiptSheet';
 import type { Sale, ShopSettings } from '../types';
@@ -38,12 +39,14 @@ export default function ReceiptPrintPage() {
     if (!saleQuery.data || settingsQuery.isLoading || hasAutoPrinted.current) return;
     hasAutoPrinted.current = true;
     let cancelled = false;
+    const removePageSizing = installReceiptPageSizing('.receipt-print-page .print-sheet');
     const printFrame = window.requestAnimationFrame(() => {
       if (!cancelled) window.print();
     });
     return () => {
       cancelled = true;
       window.cancelAnimationFrame(printFrame);
+      removePageSizing();
     };
   }, [saleQuery.data, settingsQuery.isLoading]);
 

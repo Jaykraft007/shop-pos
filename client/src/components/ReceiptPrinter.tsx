@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useShopSettings } from '../lib/useShopSettings';
+import { installReceiptPageSizing } from '../lib/receiptPrint';
 import ReceiptSheet from './ReceiptSheet';
 import type { Sale } from '../types';
 
@@ -26,6 +27,7 @@ export default function ReceiptPrinter({ sale, onDone }: { sale: Sale | null; on
     let finished = false;
     let fallback: number | undefined;
     let printFrame: number | undefined;
+    const removePageSizing = installReceiptPageSizing('.receipt-print-portal .print-sheet');
 
     // Taking the slip away too early would print a blank page. Chromium blocks
     // inside print() until the dialog closes, but that is not guaranteed
@@ -55,6 +57,7 @@ export default function ReceiptPrinter({ sale, onDone }: { sale: Sale | null; on
       cancelled = true;
       window.cancelAnimationFrame(printFrame);
       window.clearTimeout(fallback);
+      removePageSizing();
       window.removeEventListener('afterprint', done);
       document.body.classList.remove('is-printing');
     };
